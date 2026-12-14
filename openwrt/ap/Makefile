@@ -2,9 +2,8 @@
 #
 # One architecture-independent package: the prebuilt UI, the rpcd ACL, and the
 # two ucode services the UI reads from (clientnames, apmon). Its dependencies
-# pull in everything else, so on a stock image
-#     apk add ./openwrt-ap-ui-*.apk
-# is the whole install (with keys/openwrt-ap-ui.pem in /etc/apk/keys/).
+# pull in everything else, so on a stock image `apk add openwrt-ap-ui` (from
+# the release feed) is the whole install.
 #
 # CI (.github/workflows/package.yml) assembles the feed directory this Makefile
 # expects:

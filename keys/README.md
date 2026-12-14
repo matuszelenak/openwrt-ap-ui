@@ -1,7 +1,7 @@
-> **This fork's key is `openwrt-ap-ui.pem`**: the public half of the EC key the `openwrt-ap-ui`
-> package is signed with in CI (the private half is the `APK_KEY` repository secret). Copy it to
-> `/etc/apk/keys/` on a device to install the package without `--allow-untrusted`. The other files
-> and the rest of this page belong to upstream UnTangled's feed.
+> **This fork's key is `openwrt-ap-ui.pem`**: the public half of the EC key that CI signs the
+> `openwrt-ap-ui` feed index (`packages.adb`) with (the private half is the `APK_KEY` repository
+> secret). Copy it to `/etc/apk/keys/` on a device so `apk` trusts the feed. The other files and the
+> rest of this page belong to upstream UnTangled's feed.
 
 # Package-signing keys
 

@@ -3,22 +3,24 @@ name: Package
 # Builds OpenWRT-AP-UI into an OpenWrt package (.apk, OpenWrt 25.12 and newer).
 #
 #   push to main / pull request   build, type-check, keep the .apk as a run artifact
-#   push a tag v*                 the same, then publish a GitHub Release with the .apk
+#   push a tag v*                 the same, then publish a GitHub Release with the signed feed
 #   Actions tab -> Run workflow   build on demand
 #
 # Cut a release:
 #     git tag v0.2.0 && git push origin v0.2.0
 #
-# The SDK step takes about 15 minutes: it compiles the package's dependencies
-# before packing ours.
+# A run takes a few minutes. The first run for a new SDK version or dependency
+# list takes about 15: it compiles the dependencies and caches the result.
 #
 # The package is architecture-independent (PKGARCH:=all): the UI is static files
 # and the two services are ucode scripts, so one .apk fits every board.
 #
-# Signing: the SDK signs the package with the APK_KEY repository secret (an EC
-# prime256v1 private key). Its public half is keys/openwrt-ap-ui.pem, which a
-# device puts in /etc/apk/keys/ to trust these packages. Without the secret the
-# SDK signs with a throwaway key and the install needs `--allow-untrusted`.
+# Signing: OpenWrt 25.12 signs the feed index (packages.adb), not the .apk
+# files. The index is signed with the APK_KEY repository secret (an EC
+# prime256v1 private key); its public half is keys/openwrt-ap-ui.pem. A release
+# is therefore a small apk feed: a device adds the key and the feed URL once and
+# then installs and upgrades with plain `apk add`. A lone .apk file can still be
+# installed by hand, with `--allow-untrusted`.
 
 on:
   push:
@@ -40,6 +42,8 @@ concurrency:
 env:
   # SDK the package is built with. Any 25.12+ SDK gives the same result.
   SDK: x86_64-25.12.6
+  # Bump to throw away the cached SDK.
+  CACHE_EPOCH: 1
 
 jobs:
   build:
@@ -97,8 +101,8 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -eux
-          # gh-action-sdk mounts FEED_DIR as a package feed and builds the
-          # directory named after the package. Lay out what openwrt/ap/Makefile
+          # The SDK container gets this directory as a package feed (/feed) and
+          # builds the directory named after the package. Lay out what openwrt/ap/Makefile
           # installs from: the shared files, the AP services, and the built UI.
           rm -rf feed
           mkdir -p feed/openwrt-ap-ui
@@ -116,40 +120,83 @@ jobs:
           sh -n feed/openwrt-ap-ui/files/etc/uci-defaults/90-untangled
           python3 -m json.tool feed/openwrt-ap-ui/files/usr/share/rpcd/acl.d/untangled.json > /dev/null
 
-      - name: Build the package (OpenWrt SDK)
-        uses: openwrt/gh-action-sdk@main
-        env:
-          ARCH: ${{ env.SDK }}
-          FEED_DIR: ${{ github.workspace }}/feed
-          FEEDNAME: apui
-          PACKAGES: openwrt-ap-ui
-          # The feed is assembled fresh (not a git checkout), and the action's
-          # init-script format check runs `git diff` inside it, which fails.
-          NO_SHFMT_CHECK: 1
-          V: s
-          # INDEX=1 also writes packages.adb, so the output is a usable feed.
-          # PRIVATE_KEY is optional: unset means a throwaway signing key.
-          INDEX: 1
-          PRIVATE_KEY: ${{ secrets.APK_KEY }}
+      # The slow part of an SDK build is compiling everything the package
+      # depends on. That is done once (scripts/ci/sdk.sh prepare) and the whole
+      # prepared SDK is cached; later runs only pack and sign, without network.
+      # The key covers the SDK version, the dependency list and the script.
+      - name: Cache key for the prepared SDK
+        id: sdk-key
+        run: |
+          deps="$(sed -n '/^  DEPENDS:=/,/[^\\]$/p' openwrt/ap/Makefile | sha256sum | cut -c1-16)"
+          echo "key=sdk-v${CACHE_EPOCH}-${SDK}-${deps}-${{ hashFiles('scripts/ci/sdk.sh') }}" >> "$GITHUB_OUTPUT"
 
-      - name: Collect the package
+      - name: Restore the prepared SDK
+        id: sdk-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: sdk
+          key: ${{ steps.sdk-key.outputs.key }}
+
+      - name: Prepare the SDK (cache miss, about 15 minutes)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eux
+          rm -rf sdk && mkdir sdk
+          # The SDK lives in the image under /builder; copy it out so it can be cached.
+          docker run --rm -v "$PWD/sdk:/out" --user root "ghcr.io/openwrt/sdk:${SDK}" \
+            sh -c 'cp -a /builder/. /out/ && chown -R 1000:1000 /out'
+          docker run --rm -e V=s \
+            -v "$PWD/sdk:/builder" -v "$PWD/feed:/feed:ro" -v "$PWD/scripts/ci:/ci:ro" \
+            "ghcr.io/openwrt/sdk:${SDK}" bash /ci/sdk.sh prepare
+          # The cache step runs as the runner user and must be able to read everything.
+          sudo chown -R "$(id -u):$(id -g)" sdk
+
+      # Saved before the signing key is ever used, and never after a build.
+      - name: Save the prepared SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        uses: actions/cache/save@v6
+        with:
+          path: sdk
+          key: ${{ steps.sdk-key.outputs.key }}
+
+      - name: Build and sign the package
+        env:
+          # Optional: without it the feed index is left unsigned.
+          PRIVATE_KEY: ${{ secrets.APK_KEY }}
+        run: |
+          set -eux
+          mkdir -p artifacts
+          sudo chown -R 1000:1000 sdk artifacts      # the container builds as uid 1000
+          # No network: everything needed is in the prepared SDK.
+          docker run --rm --network none -e PRIVATE_KEY -e V=s \
+            -v "$PWD/sdk:/builder" -v "$PWD/feed:/feed:ro" -v "$PWD/artifacts:/artifacts" \
+            -v "$PWD/scripts/ci:/ci:ro" \
+            "ghcr.io/openwrt/sdk:${SDK}" bash /ci/sdk.sh build
+          sudo chown -R "$(id -u):$(id -g)" artifacts
+
+      - name: Collect the feed
         env:
           HAVE_APK_KEY: ${{ secrets.APK_KEY != '' }}
         run: |
           set -eux
+          # artifacts/feed is a complete apk repository: the package plus its
+          # index (packages.adb), which is what carries the signature.
           mkdir -p out
-          find bin/packages -type f -name 'openwrt-ap-ui*.apk' -exec cp -v {} out/ \;
-          [ -n "$(ls -A out)" ] || { echo "::error::the SDK produced no package; see the build log above"; exit 1; }
-          # A fixed name too, so releases/latest/download/openwrt-ap-ui.apk always works.
+          cp artifacts/feed/openwrt-ap-ui-*.apk artifacts/feed/packages.adb out/
+          # A fixed name too, for installing the file by hand.
           cp "$(ls out/openwrt-ap-ui-*.apk | head -n1)" out/openwrt-ap-ui.apk
           ls -l out
-          [ "$HAVE_APK_KEY" = true ] \
-            || echo "::warning title=Unsigned build::no APK_KEY secret visible to this run (pull requests from forks never see it), so the package is signed with a throwaway key and needs: apk add --allow-untrusted"
+          if [ "$HAVE_APK_KEY" = true ]; then
+            # Fails the build if the secret and the committed public key do not belong together.
+            python3 scripts/ci/check-index.py out/packages.adb keys/openwrt-ap-ui.pem
+          else
+            echo "::warning title=Unsigned feed::no APK_KEY secret visible to this run (pull requests from forks never see it), so packages.adb is not signed"
+          fi
 
       - name: Upload the package
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-ap-ui-apk
+          name: openwrt-ap-ui-feed
           path: out
           if-no-files-found: error
 
@@ -162,13 +209,15 @@ jobs:
       - name: Download the package
         uses: actions/download-artifact@v7
         with:
-          name: openwrt-ap-ui-apk
+          name: openwrt-ap-ui-feed
           path: out
 
       - name: Create / update the release
         uses: softprops/action-gh-release@v2
         with:
-          files: out/*.apk
+          files: |
+            out/*.apk
+            out/packages.adb
           fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
@@ -176,17 +225,21 @@ jobs:
 
             A web interface for an OpenWrt access point. For **OpenWrt 25.12 and newer** (apk), any board.
 
-            **Install or upgrade**, on the access point:
+            **Install**, on the access point:
 
             ```sh
-            # once: trust the key this package is signed with
+            # once: the key the feed is signed with, and the feed itself
             wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/${{ github.repository }}/main/keys/openwrt-ap-ui.pem
+            echo 'https://github.com/${{ github.repository }}/releases/latest/download/packages.adb' > /etc/apk/repositories.d/openwrt-ap-ui.list
 
-            wget -O /tmp/openwrt-ap-ui.apk https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/openwrt-ap-ui.apk
             apk update
-            apk add /tmp/openwrt-ap-ui.apk
+            apk add openwrt-ap-ui
             ```
 
-            `apk` verifies the package, installs what it depends on from the official OpenWrt feeds (rpcd modules, ucode, udhcpsnoop, lldpd and so on) and starts the two services. Then open `https://<ap-address>/untangled/` and sign in as root.
+            **Upgrade** to this release from an earlier one: `apk update && apk add --upgrade openwrt-ap-ui`.
+
+            `apk` verifies the feed, installs what the package depends on from the official OpenWrt feeds (rpcd modules, ucode, udhcpsnoop, lldpd and so on) and starts the two services. Then open `https://<ap-address>/untangled/` and sign in as root.
+
+            To install the file by hand instead, download `openwrt-ap-ui.apk` and run `apk add --allow-untrusted ./openwrt-ap-ui.apk` (a single file carries no signature on OpenWrt 25.12; its dependencies are still verified).
 
             If the upstream `untangled` package is installed, remove it first: `apk del untangled-full untangled`.

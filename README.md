@@ -141,27 +141,34 @@ are made up, and the scan results are sample data.</sub>
 On the access point (OpenWrt 25.12 or newer, any board):
 
 ```sh
-# once: trust the key the packages are signed with
+# once: the key the feed is signed with, and the feed itself
 wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/untangled/main/keys/openwrt-ap-ui.pem
+echo 'https://github.com/matuszelenak/untangled/releases/latest/download/packages.adb' > /etc/apk/repositories.d/openwrt-ap-ui.list
 
-# install, or upgrade to the latest release
-wget -O /tmp/openwrt-ap-ui.apk https://github.com/matuszelenak/untangled/releases/latest/download/openwrt-ap-ui.apk
 apk update
-apk add /tmp/openwrt-ap-ui.apk
+apk add openwrt-ap-ui
 ```
 
-`apk` checks the package against that key, pulls in what it depends on from the official OpenWrt
-feeds, and starts its two services.
+`apk` checks the feed against that key, pulls in what the package depends on from the official
+OpenWrt feeds, and starts its two services. To upgrade later:
+
+```sh
+apk update && apk add --upgrade openwrt-ap-ui
+```
 
 Then open `https://<ap-address>/untangled/` and sign in with the AP's root account. LuCI keeps
 working at `/`.
+
+To install a downloaded file instead, use `apk add --allow-untrusted ./openwrt-ap-ui.apk`. OpenWrt
+25.12 signs the feed index and not the package files, so a lone file cannot be verified; its
+dependencies still are.
 
 If upstream's `untangled` package is installed, remove it first (`apk del untangled-full untangled`):
 both own `/www/untangled`.
 
 The package is built by [`.github/workflows/package.yml`](.github/workflows/package.yml) from
 [`openwrt/ap/Makefile`](openwrt/ap/Makefile). Every push to `main` produces a development build as a
-workflow artifact; a `v*` tag publishes a release.
+workflow artifact; a `v*` tag publishes a release, whose assets are the feed.
 
 ### From source
 
