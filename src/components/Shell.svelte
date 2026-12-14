@@ -66,7 +66,7 @@
 <div class="app">
   <div class="brandbar">
     <div class="logo"><img src="openwrt-logo.svg" alt="" /></div>
-    <div class="brand-txt"><b>OpenWRT-AP-UI</b></div>
+    <div class="brand-txt"><b>OpenWRT</b></div>
   </div>
 
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />

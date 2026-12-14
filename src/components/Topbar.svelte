@@ -1,15 +1,13 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
-  import { theme, toggleTheme, paletteOpen, session } from '../lib/stores';
+  import { theme, toggleTheme, paletteOpen, session, route } from '../lib/stores';
   import { logout } from '../lib/ubus';
   import { getBoard, getWan } from '../lib/net';
 
   export let onMenu: () => void = () => {};
 
-  const version = __APP_VERSION__;
   let model = '';
-  let firmware = '';
   let wanUp: boolean | null = null; // null = unknown (not yet loaded)
   let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -23,7 +21,7 @@
 
   onMount(() => {
     getBoard()
-      .then((b) => { model = b.model; firmware = b.firmware; })
+      .then((b) => { model = b.model; })
       .catch(() => { /* leave blank until ubus is reachable */ });
     refreshWan();
     timer = setInterval(refreshWan, 5000);
@@ -38,7 +36,8 @@
 
 <header class="topbar">
   <button class="hamburger" on:click={onMenu} aria-label="Open menu"><Icon name="i-menu" size={20} /></button>
-  <div class="model">{model || 'Access point'} <small>{[firmware, `OpenWRT-AP-UI ${version}`].filter(Boolean).join(' · ')}</small></div>
+  <!-- The Overview heading is the model already; firmware and UI version live on Overview and in the sidebar. -->
+  <div class="model">{$route === 'overview' ? '' : model}</div>
   <div class="top-spacer"></div>
   <button class="tbtn" id="cmdBtn" on:click={() => paletteOpen.set(true)} aria-label="Search">
     <Icon name="i-search" /><span class="lbltxt">Search</span><kbd class="kbd">⌘K</kbd>
