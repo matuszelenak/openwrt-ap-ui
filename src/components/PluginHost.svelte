@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { makeApi } from '../lib/pluginApi';
-  import type { UntangledPlugin } from '../lib/plugins';
+  import type { UiPlugin } from '../lib/plugins';
 
-  export let plugin: UntangledPlugin;
+  export let plugin: UiPlugin;
 
   let container: HTMLElement;
   let cleanup: void | (() => void);
   let mountedId = '';
   const api = makeApi();
 
-  function remount(p: UntangledPlugin) {
+  function remount(p: UiPlugin) {
     if (!container || mountedId === p.id) return;
     if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } }
     container.innerHTML = '';
@@ -20,7 +20,7 @@
     } catch (e) {
       container.innerHTML =
         '<div class="panel"><div class="panel-b" style="color:var(--crit)">This plugin failed to render.</div></div>';
-      console.warn('[untangled] plugin mount error:', p.id, e);
+      console.warn('[apui] plugin mount error:', p.id, e);
     }
   }
 

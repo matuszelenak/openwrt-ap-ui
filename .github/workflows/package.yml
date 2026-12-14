@@ -109,16 +109,16 @@ jobs:
           cp openwrt/ap/Makefile feed/openwrt-ap-ui/Makefile
           cp -r openwrt/files feed/openwrt-ap-ui/files
           cp -r openwrt/files-ap feed/openwrt-ap-ui/files-ap
-          mkdir -p feed/openwrt-ap-ui/files/www/untangled
-          cp -r dist/. feed/openwrt-ap-ui/files/www/untangled/
+          mkdir -p feed/openwrt-ap-ui/files/www/openwrt-ap-ui
+          cp -r dist/. feed/openwrt-ap-ui/files/www/openwrt-ap-ui/
           sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${VERSION}/" feed/openwrt-ap-ui/Makefile
           grep '^PKG_VERSION' feed/openwrt-ap-ui/Makefile
           # The services are scripts: catch a syntax slip before it is packaged.
           sh -n feed/openwrt-ap-ui/files-ap/etc/init.d/apmon
           sh -n feed/openwrt-ap-ui/files-ap/etc/init.d/clientnames
           sh -n feed/openwrt-ap-ui/files-ap/etc/uci-defaults/92-openwrt-ap-ui
-          sh -n feed/openwrt-ap-ui/files/etc/uci-defaults/90-untangled
-          python3 -m json.tool feed/openwrt-ap-ui/files/usr/share/rpcd/acl.d/untangled.json > /dev/null
+          sh -n feed/openwrt-ap-ui/files/etc/uci-defaults/90-openwrt-ap-ui
+          python3 -m json.tool feed/openwrt-ap-ui/files/usr/share/rpcd/acl.d/openwrt-ap-ui.json > /dev/null
 
       # The slow part of an SDK build is compiling everything the package
       # depends on. That is done once (scripts/ci/sdk.sh prepare) and the whole
@@ -238,8 +238,6 @@ jobs:
 
             **Upgrade** to this release from an earlier one: `apk update && apk add --upgrade openwrt-ap-ui`.
 
-            `apk` verifies the feed, installs what the package depends on from the official OpenWrt feeds (rpcd modules, ucode, udhcpsnoop, lldpd and so on) and starts the two services. Then open `https://<ap-address>/untangled/` and sign in as root.
+            `apk` verifies the feed, installs what the package depends on from the official OpenWrt feeds (rpcd modules, ucode, udhcpsnoop, lldpd and so on) and starts the two services. Then open `https://<ap-address>/openwrt-ap-ui/` and sign in as root.
 
             To install the file by hand instead, download `openwrt-ap-ui.apk` and run `apk add --allow-untrusted ./openwrt-ap-ui.apk` (a single file carries no signature on OpenWrt 25.12; its dependencies are still verified).
-
-            If the upstream `untangled` package is installed, remove it first: `apk del untangled-full untangled`.

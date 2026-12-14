@@ -1,78 +1,31 @@
-> **This fork's key is `openwrt-ap-ui.pem`**: the public half of the EC key that CI signs the
-> `openwrt-ap-ui` feed index (`packages.adb`) with (the private half is the `APK_KEY` repository
-> secret). Copy it to `/etc/apk/keys/` on a device so `apk` trusts the feed. The other files and the
-> rest of this page belong to upstream UnTangled's feed.
+# Package-signing key
 
-# Package-signing keys
-
-This directory holds the **public** halves of the keys that sign UnTangled's
-package feed. The release workflow publishes them to
-<https://bidhata.github.io/untangled/keys/> so routers can verify the feed.
-
-| File | Type | Verifies |
-|---|---|---|
-| `untangled.pub` | usign (ed25519) public key | the **opkg** feed index (`Packages.sig`) — 23.05 / 24.10 |
-| `untangled.pem` | EC P-256 (prime256v1) public key, PEM | **apk** packages and `packages.adb` — 25.12+ and snapshot |
-
-The **private** halves must never be committed. They live only in the
-repository's GitHub Actions Secrets, where the release workflow reads them:
-
-| Secret | Contents | Used by |
-|---|---|---|
-| `USIGN_KEY` | the usign *secret* key file (`untangled.key`) | `KEY_BUILD` → signs `Packages` |
-| `APK_KEY`   | the EC *private* key PEM (`untangled.key.pem`) | `PRIVATE_KEY` → signs `.apk` + `packages.adb` |
-
-`.gitignore` excludes `keys/*.key` and `keys/*.key.pem` as a safety net.
-
-## Generating the keys (one time, by the maintainer)
-
-Run from the repository root. `usign` is not a common host tool, so the first
-command borrows it from the OpenWRT SDK container; `openssl` is local.
+`openwrt-ap-ui.pem` is the public half of the EC (prime256v1) key that CI signs the
+`openwrt-ap-ui` feed index (`packages.adb`) with. Copy it to `/etc/apk/keys/` on a device so `apk`
+trusts the feed:
 
 ```sh
-# opkg / usign keypair
-docker run --rm -v "$PWD/keys:/k" -w /builder ghcr.io/openwrt/sdk:x86_64-23.05.5 \
-  bash -c 'staging_dir/host/bin/usign -G -s /k/untangled.key -p /k/untangled.pub -c "UnTangled packages"'
-
-# apk keypair — MUST be EC prime256v1. The OpenWRT build derives the public key
-# with `openssl ec`, which rejects ed25519/RSA and would fail the whole build.
-openssl ecparam -name prime256v1 -genkey -noout -out keys/untangled.key.pem
-openssl ec -in keys/untangled.key.pem -pubout -out keys/untangled.pem
+wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/openwrt-ap-ui/main/keys/openwrt-ap-ui.pem
 ```
 
-Then:
+OpenWrt 25.12 signs only the feed index, never a single `.apk` file, so a package installed from a
+downloaded file still needs `apk add --allow-untrusted`.
 
-1. Add the two **private** files as repository secrets
-   (Settings → Secrets and variables → Actions → New repository secret):
-   `USIGN_KEY` ← contents of `keys/untangled.key`,
-   `APK_KEY` ← contents of `keys/untangled.key.pem`.
-2. Commit **only** `keys/untangled.pub` and `keys/untangled.pem`.
-3. Back the private keys up somewhere safe. If they are lost, a new key must be
-   issued and every user has to re-trust it — treat them like a root of trust.
+## The private half
 
-Signing is optional: with the secrets unset, the workflow still builds and
-publishes unsigned packages (users would then need `--allow-untrusted` for apk).
+It is never committed. It lives only in the repository secret `APK_KEY`
+(Settings → Secrets and variables → Actions), which `.github/workflows/package.yml` writes to a
+temporary directory inside the build container when it signs the index. Without the secret the
+workflow still builds, but the index is unsigned.
 
-## One-time repository setup: enable GitHub Pages
+To make a new key pair (it must be EC prime256v1; the OpenWrt tools reject ed25519 and RSA):
 
-The feed is served from GitHub Pages. The workflow token can **deploy** to a
-Pages site but is not allowed to **create** one, so enable it once by hand:
+```sh
+openssl ecparam -name prime256v1 -genkey -noout -out openwrt-ap-ui.key.pem
+openssl ec -in openwrt-ap-ui.key.pem -pubout -out keys/openwrt-ap-ui.pem
+```
 
-**Settings → Pages → Build and deployment → Source: "GitHub Actions"**
-
-Until this is done the `Publish package feed` job fails with
-`Create Pages site failed ... Resource not accessible by integration`.
-
-**Then allow release tags to deploy.** Enabling Pages auto-creates a
-`github-pages` environment whose default policy only lets the `main` branch
-deploy, so the tag-triggered release job is rejected with
-`Tag "vX.Y.Z" is not allowed to deploy to github-pages due to environment
-protection rules`. Fix once:
-
-**Settings → Environments → github-pages → Deployment branches and tags →
-"Selected branches and tags" → Add deployment branch or tag rule → Ref type:
-Tag → pattern `v*`**
-
-After both settings, open the failed run in the Actions tab and choose
-**Re-run failed jobs** (the build artifacts are still attached, so no new
-release is needed), or simply push the next tag.
+Put the contents of `openwrt-ap-ui.key.pem` in the `APK_KEY` secret, commit only
+`keys/openwrt-ap-ui.pem`, and keep the private file somewhere safe. CI checks that the index is
+signed by the committed public key and fails if the two stop matching. Devices that trusted the old
+key need the new one copied to `/etc/apk/keys/`.

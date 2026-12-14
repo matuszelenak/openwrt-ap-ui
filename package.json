@@ -3,13 +3,13 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "UnTangled — a modern web interface for OpenWRT (LuCI alternative)",
-  "author": "Krish Paul <me@krishnendu.com>",
+  "description": "OpenWRT-AP-UI — a web interface for an OpenWrt access point",
+  "author": "matuszelenak",
   "license": "GPL-2.0-or-later",
-  "homepage": "https://github.com/bidhata/untangled",
+  "homepage": "https://github.com/matuszelenak/openwrt-ap-ui",
   "repository": {
     "type": "git",
-    "url": "https://github.com/bidhata/untangled"
+    "url": "https://github.com/matuszelenak/openwrt-ap-ui"
   },
   "scripts": {
     "dev": "vite",

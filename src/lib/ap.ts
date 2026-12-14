@@ -536,7 +536,7 @@ export interface ApClient {
   ip: string;              // from the AP's neighbour table, else learned from DHCP
   randomMac: boolean;      // locally administered address (phone privacy MACs)
   alias: string;           // name the user gave it ('' = none)
-  aliasId: string | null;  // its `untangled` alias section
+  aliasId: string | null;  // its `apui` alias section
   hostname: string;        // name the device announced in DHCP ('' = unknown)
   vendor: string;          // DHCP vendor class, e.g. "android-dhcp-15"
   name: string;            // what to show: alias, else hostname, else ''
@@ -555,7 +555,7 @@ export interface KnownDevice {
 // ---------------------------------------------------------------------------
 // Client names
 //
-// Aliases: `config alias` sections (mac, name) in /etc/config/untangled. Kept
+// Aliases: `config alias` sections (mac, name) in /etc/config/apui. Kept
 // out of /etc/config/dhcp on purpose: names like "Emma's iPhone" are not valid
 // hostnames and dnsmasq refuses to start on them.
 // Learned names: the clientnames service (openwrt/files-ap) decodes DHCP that
@@ -566,7 +566,7 @@ export interface Alias { id: string; mac: string; name: string; }
 export interface Learned { hostname?: string; ip?: string; vendor?: string; seen?: number; }
 
 export async function loadAliases(): Promise<Map<string, Alias>> {
-  const cfg = values(await uciGet('untangled').catch(() => ({})));
+  const cfg = values(await uciGet('apui').catch(() => ({})));
   const out = new Map<string, Alias>();
   for (const [id, sct] of Object.entries<any>(cfg)) {
     if (sct?.['.type'] !== 'alias') continue;
@@ -585,17 +585,17 @@ export async function loadLearned(): Promise<Record<string, Learned>> {
 }
 
 /** Set, change or clear (empty name) the alias for a MAC. Takes effect at
- *  once: only `untangled` is committed and no service needs reloading. */
+ *  once: only `apui` is committed and no service needs reloading. */
 export async function setAlias(mac: string, name: string, existingId: string | null): Promise<void> {
   const n = name.trim();
   if (!n) {
-    if (existingId) await uciDelete('untangled', existingId);
+    if (existingId) await uciDelete('apui', existingId);
   } else if (existingId) {
-    await uciSet('untangled', existingId, { name: n });
+    await uciSet('apui', existingId, { name: n });
   } else {
-    await uciAdd('untangled', 'alias', undefined, { mac: mac.toLowerCase(), name: n });
+    await uciAdd('apui', 'alias', undefined, { mac: mac.toLowerCase(), name: n });
   }
-  await call('uci', 'commit', { config: 'untangled' });
+  await call('uci', 'commit', { config: 'apui' });
 }
 
 function rateDesc(t: any): string {

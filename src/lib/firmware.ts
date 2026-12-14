@@ -48,7 +48,7 @@ export async function cleanFirmware(): Promise<void> {
 // Backup: `sysupgrade -b` writes a tar.gz of /etc config; download via cgi-io.
 // Restore: upload via cgi-io, apply with `sysupgrade -r`, then reboot.
 
-const BACKUP_PATH = '/tmp/untangled-backup.tar.gz';
+const BACKUP_PATH = '/tmp/apui-backup.tar.gz';
 
 /** Create and download a config backup archive. */
 export async function downloadBackup(): Promise<void> {
@@ -76,7 +76,7 @@ export async function downloadBackup(): Promise<void> {
 
 /** Upload a backup archive and restore it, then reboot. */
 export async function restoreBackup(file: File): Promise<void> {
-  const path = '/tmp/untangled-restore.tar.gz';
+  const path = '/tmp/apui-restore.tar.gz';
   const fd = new FormData();
   fd.append('sessionid', getSession());
   fd.append('filename', path);

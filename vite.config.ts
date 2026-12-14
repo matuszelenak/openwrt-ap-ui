@@ -20,7 +20,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version)
   },
-  // Relative base so the built app can be served from /untangled/ as well as /.
+  // Relative base so the built app can be served from /openwrt-ap-ui/ as well as /.
   base: './',
   build: {
     target: 'es2020',

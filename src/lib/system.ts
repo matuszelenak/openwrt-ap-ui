@@ -30,7 +30,7 @@ export async function reboot(): Promise<void> {
 
 // ---- Scheduled reboot (a cron line we own, marked for safe round-tripping) --
 const CRON_PATH = '/etc/crontabs/root';
-const CRON_MARK = '# untangled-reboot';
+const CRON_MARK = '# apui-reboot';
 
 export interface RebootSchedule {
   enabled: boolean;
@@ -81,11 +81,12 @@ export async function saveRebootSchedule(s: RebootSchedule): Promise<void> {
   await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
 }
 
-// ---- Default page: make http://router/ open UnTangled ----------------------
-// uhttpd's index_page is an ordered list; our package ships /www/untangled-home.html
-// (a redirect to /untangled/). Putting it first makes "/" land on UnTangled while
-// /untangled/ still serves its own index.html. LuCI's files are never touched.
-const HOME = 'untangled-home.html';
+// ---- Default page: make http://<ap>/ open this UI ----------------------------
+// uhttpd's index_page is an ordered list; the package ships
+// /www/openwrt-ap-ui-home.html (a redirect to /openwrt-ap-ui/). Putting it first
+// makes "/" land here while /openwrt-ap-ui/ still serves its own index.html.
+// LuCI's files are never touched.
+const HOME = 'openwrt-ap-ui-home.html';
 
 async function indexPages(): Promise<string[]> {
   const r = await call<any>('uci', 'get', { config: 'uhttpd', section: 'main', option: 'index_page' }).catch(() => null);

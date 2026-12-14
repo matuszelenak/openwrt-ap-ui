@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import { getFirmware, listPackages, type FwInfo, type SoftwareList } from '../lib/software';
-  import { go } from '../lib/stores';
 
   let fw: FwInfo | null = null;
   let list: SoftwareList = { available: false, managed: false, packages: [] };
@@ -17,26 +16,7 @@
   onMount(load);
 
   $: filtered = list.packages.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
-  // Apps we have a dedicated screen for, de-duplicated by screen id.
-  $: apps = (() => {
-    const seen = new Set<string>();
-    const out: { label: string; screen?: string; hint: string; name: string }[] = [];
-    for (const p of list.packages) {
-      const n = p.notable;
-      if (!n) continue;
-      const key = n.screen || n.id;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ label: n.label, screen: n.screen, hint: n.hint, name: p.name });
-    }
-    return out;
-  })();
-
-  function open(screen?: string) { if (screen) go(screen); }
-
-  // The AP fork is deployed by scripts/deploy-ap.sh; no feed-based self-update.
   const appVersion = __APP_VERSION__;
-
 </script>
 
 <div class="page-head"><div><div class="breadcrumb">System</div><h1>Software</h1><p>Firmware and packages — all on the device, no cloud account.</p></div></div>
@@ -54,26 +34,10 @@
 
   <div class="panel" style="margin-bottom:18px">
     <div class="panel-h"><h2>OpenWRT-AP-UI</h2><span class="sub">installed {appVersion}</span></div>
-    <div class="panel-b"><span class="hint">This UI (a fork of UnTangled, <span class="mono">ap-mode</span> branch) is installed with
-      <span class="mono">scripts/deploy-ap.sh</span>, not from a package feed. Installing UnTangled from upstream's feed would replace it with the router UI,
-      so there is no update button here: redeploy from the fork instead.</span>
-      <p class="hint" style="margin:10px 0 0">Based on <a href="https://github.com/bidhata/untangled" target="_blank" rel="noopener">UnTangled</a> by Krish Paul (GPL-2.0-or-later) ·
-        source: <a href="https://github.com/matuszelenak/untangled/tree/ap-mode" target="_blank" rel="noopener">github.com/matuszelenak/untangled</a> (ap-mode)</p></div>
+    <div class="panel-b"><span class="hint">Install and upgrade it from the release feed with
+      <span class="mono">apk add --upgrade openwrt-ap-ui</span>, or from a checkout with <span class="mono">scripts/deploy-ap.sh</span>.</span>
+      <p class="hint" style="margin:10px 0 0">Source: <a href="https://github.com/matuszelenak/openwrt-ap-ui" target="_blank" rel="noopener">github.com/matuszelenak/openwrt-ap-ui</a></p></div>
   </div>
-
-  {#if apps.length}
-    <div class="panel" style="margin-bottom:18px">
-      <div class="panel-h"><h2>Installed apps</h2><span class="sub">{apps.length}</span></div>
-      <div class="panel-b appgrid">
-        {#each apps as a}
-          <button class="appcard" class:link={!!a.screen} on:click={() => open(a.screen)} disabled={!a.screen} title={a.screen ? 'Open' : a.hint}>
-            <div class="appname">{a.label}{#if a.screen}<span class="chev">›</span>{/if}</div>
-            <div class="apphint">{a.hint}</div>
-          </button>
-        {/each}
-      </div>
-    </div>
-  {/if}
 
   {#if !list.managed}
     <div class="panel"><div class="panel-b">
@@ -87,39 +51,19 @@
       {/if}
       <div class="panel-b" style="padding-bottom:0"><input type="text" bind:value={q} placeholder="Search packages…" style="width:100%;margin-bottom:12px" /></div>
       <div style="overflow-x:auto"><table class="clients">
-        <thead><tr><th>Package</th><th>Version</th><th style="text-align:right">Action</th></tr></thead>
+        <thead><tr><th>Package</th><th>Version</th></tr></thead>
         <tbody>
           {#each filtered as p}
             <tr style="cursor:default">
               <td>
                 <b style="font-weight:600">{p.name}</b>
-                {#if p.notable}<span class="appbadge" title={p.notable.hint}>app</span>{/if}
               </td>
               <td class="mono">{p.version}</td>
-              <td style="text-align:right">
-                {#if p.notable?.screen}
-                  <button class="btn" style="padding:6px 13px" on:click={() => open(p.notable?.screen)}>Open</button>
-                {:else}
-                  <span class="hint">installed</span>
-                {/if}
-              </td>
             </tr>
           {/each}
-          {#if !filtered.length}<tr><td colspan="3" style="color:var(--muted);padding:22px">No packages.</td></tr>{/if}
+          {#if !filtered.length}<tr><td colspan="2" style="color:var(--muted);padding:22px">No packages.</td></tr>{/if}
         </tbody>
       </table></div>
     </div>
   {/if}
 {/if}
-
-<style>
-  .appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-  .appcard { text-align: left; padding: 13px 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--panel-2); cursor: default; }
-  .appcard.link { cursor: pointer; }
-  .appcard.link:hover { border-color: var(--accent); }
-  .appcard:disabled { opacity: 1; }
-  .appname { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .chev { color: var(--muted); font-size: 18px; line-height: 1; }
-  .apphint { color: var(--muted); font-size: 12px; margin-top: 4px; }
-  .appbadge { margin-left: 7px; font-size: 11px; font-weight: 500; color: var(--accent-deep); background: rgba(15,181,196,.14); padding: 2px 7px; border-radius: 999px; vertical-align: middle; }
-</style>

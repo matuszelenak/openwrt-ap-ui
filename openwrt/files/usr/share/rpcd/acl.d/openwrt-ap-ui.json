@@ -1,6 +1,6 @@
 {
-  "untangled": {
-    "description": "UnTangled web interface - administrative access. uci is unrestricted (it is a router admin UI); file/exec grants are path-scoped to exactly what the UI calls.",
+  "openwrt-ap-ui": {
+    "description": "OpenWRT-AP-UI - administrative access. uci is unrestricted (it is an admin UI); file/exec grants are path-scoped to exactly what the UI calls.",
     "read": {
       "ubus": {
         "session": [
@@ -48,11 +48,6 @@
         "file": [
           "read"
         ],
-        "untangled.mesh": [
-          "info",
-          "status",
-          "nodes"
-        ],
         "hostapd.*": [
           "get_clients"
         ],
@@ -79,25 +74,13 @@
         "/etc/crontabs/root": [
           "read"
         ],
-        "/proc/mounts": [
-          "read"
-        ],
         "/proc/stat": [
           "read"
         ],
-        "/tmp/untangled-backup.tar.gz": [
-          "read"
-        ],
-        "/proc/*/mounts": [
-          "read"
-        ],
-        "/etc/opkg/customfeeds.conf": [
-          "read"
-        ],
-        "/etc/apk/repositories.d/untangled.list": [
-          "read"
-        ],
         "/etc/dropbear/authorized_keys": [
+          "read"
+        ],
+        "/tmp/apui-backup.tar.gz": [
           "read"
         ]
       },
@@ -147,13 +130,6 @@
         "session": [
           "destroy"
         ],
-        "untangled.mesh": [
-          "set_roaming",
-          "set_role",
-          "join",
-          "leave",
-          "apply"
-        ],
         "hostapd.*": [
           "del_client"
         ],
@@ -170,17 +146,8 @@
         "/etc/crontabs/root": [
           "write"
         ],
-        "/etc/openvpn/*.ovpn": [
-          "write"
-        ],
         "/tmp/firmware.img": [
           "write"
-        ],
-        "/tmp/untangled-restore.tar.gz": [
-          "write"
-        ],
-        "/etc/init.d/firewall reload": [
-          "exec"
         ],
         "/etc/init.d/cron enable": [
           "exec"
@@ -191,73 +158,7 @@
         "/etc/init.d/uhttpd reload": [
           "exec"
         ],
-        "/etc/init.d/mwan3 restart": [
-          "exec"
-        ],
-        "/etc/init.d/miniupnpd restart": [
-          "exec"
-        ],
-        "/etc/init.d/miniupnpd stop": [
-          "exec"
-        ],
-        "/etc/init.d/miniupnpd enable": [
-          "exec"
-        ],
-        "/etc/init.d/ksmbd restart": [
-          "exec"
-        ],
-        "/etc/init.d/ksmbd reload": [
-          "exec"
-        ],
-        "/etc/init.d/ksmbd enable": [
-          "exec"
-        ],
-        "/etc/init.d/samba4 restart": [
-          "exec"
-        ],
-        "/etc/init.d/samba4 reload": [
-          "exec"
-        ],
-        "/etc/init.d/samba4 enable": [
-          "exec"
-        ],
-        "/etc/init.d/minidlna restart": [
-          "exec"
-        ],
-        "/etc/init.d/minidlna stop": [
-          "exec"
-        ],
-        "/etc/init.d/minidlna enable": [
-          "exec"
-        ],
-        "/etc/init.d/ddns reload": [
-          "exec"
-        ],
-        "/etc/init.d/sqm restart": [
-          "exec"
-        ],
         "/sbin/reboot": [
-          "exec"
-        ],
-        "/sbin/sysupgrade -b /tmp/untangled-backup.tar.gz": [
-          "exec"
-        ],
-        "/sbin/sysupgrade -r /tmp/untangled-restore.tar.gz": [
-          "exec"
-        ],
-        "/bin/rm -f /tmp/untangled-backup.tar.gz": [
-          "exec"
-        ],
-        "/usr/bin/etherwake -i *": [
-          "exec"
-        ],
-        "/usr/bin/ether-wake -i *": [
-          "exec"
-        ],
-        "/usr/bin/vnstat --json": [
-          "exec"
-        ],
-        "/usr/sbin/nlbw -c json -g ip,mac -o rx_bytes": [
           "exec"
         ],
         "/usr/bin/apk list --installed": [
@@ -269,55 +170,7 @@
         "/bin/opkg list-installed": [
           "exec"
         ],
-        "/usr/sbin/tailscale status --json": [
-          "exec"
-        ],
-        "/usr/sbin/tailscale up --accept-routes --timeout=5s": [
-          "exec"
-        ],
-        "/usr/sbin/tailscale down": [
-          "exec"
-        ],
-        "/usr/bin/tailscale status --json": [
-          "exec"
-        ],
-        "/usr/bin/tailscale up --accept-routes --timeout=5s": [
-          "exec"
-        ],
-        "/usr/bin/tailscale down": [
-          "exec"
-        ],
         "/bin/ping -c 3 -w 5 [!-]*": [
-          "exec"
-        ],
-        "/bin/opkg update": [
-          "exec"
-        ],
-        "/bin/opkg list-upgradable": [
-          "exec"
-        ],
-        "/bin/opkg upgrade untangled": [
-          "exec"
-        ],
-        "/bin/opkg upgrade untangled-full": [
-          "exec"
-        ],
-        "/bin/opkg upgrade untangled-mesh": [
-          "exec"
-        ],
-        "/usr/bin/apk update": [
-          "exec"
-        ],
-        "/usr/bin/apk list --upgradable": [
-          "exec"
-        ],
-        "/usr/bin/apk add --upgrade untangled": [
-          "exec"
-        ],
-        "/usr/bin/apk add --upgrade untangled-full": [
-          "exec"
-        ],
-        "/usr/bin/apk add --upgrade untangled-mesh": [
           "exec"
         ],
         "/etc/dropbear/authorized_keys": [
@@ -331,6 +184,18 @@
         ],
         "/usr/bin/nslookup [!-]*": [
           "exec"
+        ],
+        "/tmp/apui-restore.tar.gz": [
+          "write"
+        ],
+        "/sbin/sysupgrade -b /tmp/apui-backup.tar.gz": [
+          "exec"
+        ],
+        "/sbin/sysupgrade -r /tmp/apui-restore.tar.gz": [
+          "exec"
+        ],
+        "/bin/rm -f /tmp/apui-backup.tar.gz": [
+          "exec"
         ]
       },
       "cgi-io": {
@@ -340,8 +205,8 @@
       }
     }
   },
-  "untangled-readonly": {
-    "description": "UnTangled - read-only (dashboards, status, logs). No file access; uci limited to 'system' so no credentials are readable.",
+  "openwrt-ap-ui-readonly": {
+    "description": "OpenWRT-AP-UI - read-only (dashboards, status, logs). No file access; uci limited to 'system' so no credentials are readable.",
     "read": {
       "ubus": {
         "session": [

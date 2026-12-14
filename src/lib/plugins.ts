@@ -1,12 +1,12 @@
 // Runtime plugin registry. Plugins are self-contained ES modules discovered
 // from plugins/index.json and loaded with dynamic import(), so installing a
-// plugin package (which drops files under /www/untangled/plugins/) enriches
+// plugin package (which drops files under /www/openwrt-ap-ui/plugins/) enriches
 // the UI without rebuilding the core. LuCI-style, but framework-agnostic.
 import { writable } from 'svelte/store';
 import type { NavGroup, NavItem } from './nav';
 import type { PluginAPI } from './pluginApi';
 
-export interface UntangledPlugin {
+export interface UiPlugin {
   id: string;               // unique route id, e.g. 'ping'
   title: string;            // nav label / page title
   icon?: string;            // sprite id (e.g. 'i-plugin'); defaults to i-plugin
@@ -16,7 +16,7 @@ export interface UntangledPlugin {
   commands?: { label: string; run: () => void }[]; // command-palette entries
 }
 
-export const plugins = writable<UntangledPlugin[]>([]);
+export const plugins = writable<UiPlugin[]>([]);
 
 const BASE = 'plugins/';
 
@@ -30,7 +30,7 @@ export async function loadPlugins(): Promise<void> {
     return;
   }
   const entries: any[] = Array.isArray(manifest?.plugins) ? manifest.plugins : [];
-  const loaded: UntangledPlugin[] = [];
+  const loaded: UiPlugin[] = [];
   const seen = new Set<string>();
   for (const e of entries) {
     const entry = typeof e === 'string' ? e : e?.entry;
@@ -38,15 +38,15 @@ export async function loadPlugins(): Promise<void> {
     try {
       const url = new URL(BASE + entry, document.baseURI).href;
       const mod = await import(/* @vite-ignore */ url);
-      const p: UntangledPlugin = mod.default ?? mod.plugin;
+      const p: UiPlugin = mod.default ?? mod.plugin;
       if (p && typeof p.id === 'string' && typeof p.mount === 'function' && !seen.has(p.id)) {
         seen.add(p.id);
         loaded.push(p);
       } else {
-        console.warn('[untangled] invalid or duplicate plugin:', entry);
+        console.warn('[apui] invalid or duplicate plugin:', entry);
       }
     } catch (err) {
-      console.warn('[untangled] plugin failed to load:', entry, err);
+      console.warn('[apui] plugin failed to load:', entry, err);
     }
   }
   loaded.sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
@@ -54,7 +54,7 @@ export async function loadPlugins(): Promise<void> {
 }
 
 /** Merge plugin-contributed items into the core navigation. */
-export function buildNav(core: NavGroup[], plugs: UntangledPlugin[]): NavGroup[] {
+export function buildNav(core: NavGroup[], plugs: UiPlugin[]): NavGroup[] {
   if (!plugs.length) return core;
   const groups: NavGroup[] = core.map((g) => ({ ...g, items: [...g.items] }));
   for (const p of plugs) {

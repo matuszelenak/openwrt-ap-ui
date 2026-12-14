@@ -16,7 +16,7 @@ import { session } from './stores';
 // the user signed in; closing the tab still drops it. Router admin tokens are
 // short-lived server-side anyway (see login timeout below), so sessionStorage
 // is the right scope — not localStorage, which would outlive the tab.
-const SESSION_KEY = 'untangled-session';
+const SESSION_KEY = 'apui-session';
 
 function loadSession(): string {
   try {
@@ -257,15 +257,3 @@ export function uciRollback() {
   return call('uci', 'rollback', {});
 }
 
-/** Apply firewall UCI and make nftables reflect it. `uci apply` alone does not
- *  reliably rebuild fw4's ruleset for added/removed rules, so kick the service
- *  like the other service paths do (usb/system/ddns). Best-effort reload. */
-export async function firewallApply(rollback = false, timeout = 120) {
-  await (rollback ? uciApplyRollback(timeout) : uciApply());
-  try {
-    await call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
-  } catch (e) {
-    // The UCI change is saved; say so, but do not hide that the running ruleset may lag.
-    throw new Error(`Settings saved, but the firewall service did not reload: ${(e as Error).message}`);
-  }
-}

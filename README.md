@@ -16,10 +16,9 @@ OpenWRT-AP-UI is for an OpenWrt device used as a plain **access point**. Such a 
 several VLANs/SSIDs to a router and has no WAN, DHCP server or firewall of its own. The interface
 shows only what matters there: SSIDs, clients, radios and channels, plus the management address.
 
-It is a personal fork of [UnTangled](https://github.com/bidhata/untangled) by Krish Paul (a
-friendly OpenWrt *router* UI), turned into an AP UI and restyled after UniFi. It runs next to LuCI at
-`/untangled/` and talks to the stock backend (UCI, ubus, rpcd, uhttpd). Every change goes through
-rpcd's apply-with-rollback, so a setting that cuts you off reverts by itself.
+It runs next to LuCI at `/openwrt-ap-ui/` and talks to the stock backend (UCI, ubus, rpcd,
+uhttpd). Every change goes through rpcd's apply-with-rollback, so a setting that cuts you off
+reverts by itself.
 
 Developed and used on a **Ubiquiti UniFi 6 Lite** (MT7621, MT7603E + MT7915E) running
 **OpenWrt 25.12**. Other mt76/ath boards should work, because the options come from what the driver
@@ -43,7 +42,7 @@ reports, but they have not been tried.
     last seen. Forget the ones you no longer own.
   - Click a device for its detail panel: manufacturer (from the MAC address), retries, graphs of
     signal, link rate and traffic for the last 4 hours, and its recent connects and disconnects.
-  - Click a name to rename the device. Names you give are kept in `/etc/config/untangled`
+  - Click a name to rename the device. Names you give are kept in `/etc/config/apui`
     (`config alias`). Without a name, the page shows the hostname the device announced over DHCP,
     learned on the AP the way UniFi does it (`udhcpsnoop` plus the `clientnames` service).
   - Private (randomised) MACs are flagged.
@@ -142,8 +141,8 @@ On the access point (OpenWrt 25.12 or newer, any board):
 
 ```sh
 # once: the key the feed is signed with, and the feed itself
-wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/untangled/main/keys/openwrt-ap-ui.pem
-echo 'https://github.com/matuszelenak/untangled/releases/latest/download/packages.adb' > /etc/apk/repositories.d/openwrt-ap-ui.list
+wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/openwrt-ap-ui/main/keys/openwrt-ap-ui.pem
+echo 'https://github.com/matuszelenak/openwrt-ap-ui/releases/latest/download/packages.adb' > /etc/apk/repositories.d/openwrt-ap-ui.list
 
 apk update
 apk add openwrt-ap-ui
@@ -156,15 +155,12 @@ OpenWrt feeds, and starts its two services. To upgrade later:
 apk update && apk add --upgrade openwrt-ap-ui
 ```
 
-Then open `https://<ap-address>/untangled/` and sign in with the AP's root account. LuCI keeps
+Then open `https://<ap-address>/openwrt-ap-ui/` and sign in with the AP's root account. LuCI keeps
 working at `/`.
 
 To install a downloaded file instead, use `apk add --allow-untrusted ./openwrt-ap-ui.apk`. OpenWrt
 25.12 signs the feed index and not the package files, so a lone file cannot be verified; its
 dependencies still are.
-
-If upstream's `untangled` package is installed, remove it first (`apk del untangled-full untangled`):
-both own `/www/untangled`.
 
 The package is built by [`.github/workflows/package.yml`](.github/workflows/package.yml) from
 [`openwrt/ap/Makefile`](openwrt/ap/Makefile). Every push to `main` produces a development build as a
@@ -179,8 +175,8 @@ npm install
 scripts/deploy-ap.sh <ssh-host>     # e.g. scripts/deploy-ap.sh root@192.168.1.2
 ```
 
-The script builds the UI and copies it to `/www/untangled` on the AP, keeping the previous copy as
-`/www/untangled.prev`. It also:
+The script builds the UI and copies it to `/www/openwrt-ap-ui` on the AP, keeping the previous copy as
+`/www/openwrt-ap-ui.prev`. It also:
 
 - installs the rpcd ACL and reloads rpcd. Sign in again to pick up new permissions.
 - installs two small ucode services from `openwrt/files-ap`:
@@ -194,7 +190,7 @@ The script builds the UI and copies it to `/www/untangled` on the AP, keeping th
 
 Without the two services the UI still works; the pages that need them say so.
 
-Then open `https://<ap-address>/untangled/` and sign in with the AP's root account. LuCI keeps
+Then open `https://<ap-address>/openwrt-ap-ui/` and sign in with the AP's root account. LuCI keeps
 working at `/`. To make this UI the default page, use **Administration**.
 
 Unlike the package, the script does not install dependencies other than `udhcpsnoop` and `lldpd`.
@@ -203,11 +199,11 @@ The AP needs `uhttpd-mod-ubus`, `rpcd-mod-file`, `rpcd-mod-luci`, `rpcd-mod-iwin
 
 ### What gets installed
 
-Either way, the AP ends up with the UI in `/www/untangled`, the rpcd ACL, and the two services
-described above. On top of what upstream allows, the
-ACL grants the `apmon` and `clientnames` calls, `iwinfo freqlist`/`survey`, `hostapd.* del_client`,
-`rpc-sys packagelist`, reading and writing `/etc/dropbear/authorized_keys`, and running `traceroute`
-and `nslookup`.
+Either way, the AP ends up with the UI in `/www/openwrt-ap-ui`, the client-name config
+`/etc/config/apui`, the rpcd ACL, and the two services described above. The ACL allows unrestricted
+UCI (it is an admin interface), but only the file reads and commands the UI runs, each by exact
+path: backup and restore, firmware upload, reboot, the package list, `ping`, `traceroute`,
+`nslookup` and `/etc/dropbear/authorized_keys`. See [`openwrt/README.md`](openwrt/README.md).
 
 **What leaves your network:** nothing, unless you press **Check for updates** on the Firmware page.
 That check is a request from your browser to `sysupgrade.openwrt.org`. Asking it to build an image
@@ -230,16 +226,10 @@ survey and scan), `src/lib/mgmt.ts` (management address, VLANs, bridge multicast
 The manufacturer lookup is `public/oui.txt.gz`, built from the IEEE registry with
 `node scripts/build-oui.mjs [oui.txt]`.
 
-The upstream router screens and packaging (`openwrt/Makefile`, `site/`, `ui-prototype/`,
-`scripts/test/`) are still in the tree and hidden from navigation. Upstream's architecture and plugin
-notes in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/PLUGINS.md`](docs/PLUGINS.md)
-still apply.
-
 ## Credits & license
 
-Based on **[UnTangled](https://github.com/bidhata/untangled)** by **Krish Paul**
-(<https://bidhata.github.io/untangled/>), licensed **GPL-2.0-or-later**. This fork is under the same
-license.
+A fork of **[UnTangled](https://github.com/bidhata/untangled)** by **Krish Paul**, licensed
+**GPL-2.0-or-later**. This project is under the same license.
 
 The OpenWrt logo is a trademark of the OpenWrt project and is used here to mark the firmware the UI is
 for. The UniFi look is recreated with this project's own CSS, and no Ubiquiti assets are included.

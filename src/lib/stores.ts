@@ -5,7 +5,7 @@ export type Theme = 'light' | 'dark';
 
 function readTheme(): Theme {
   try {
-    const t = localStorage.getItem('untangled-theme');
+    const t = localStorage.getItem('apui-theme');
     if (t === 'light' || t === 'dark') return t;
   } catch { /* storage may be unavailable */ }
   return 'light';
@@ -14,7 +14,7 @@ function readTheme(): Theme {
 export const theme = writable<Theme>(readTheme());
 theme.subscribe((t) => {
   document.documentElement.setAttribute('data-theme', t);
-  try { localStorage.setItem('untangled-theme', t); } catch { /* ignore */ }
+  try { localStorage.setItem('apui-theme', t); } catch { /* ignore */ }
 });
 export function toggleTheme() {
   theme.update((t) => (t === 'dark' ? 'light' : 'dark'));
@@ -46,9 +46,9 @@ export const paletteOpen = writable(false);
 export const pendingHandoff = writable<{ deadline: number; oldHost: string } | null>(null);
 
 // Sidebar: full width with labels, or collapsed to an icon rail. Remembered.
-const readNav = () => { try { return localStorage.getItem('untangled-nav') === 'collapsed'; } catch { return false; } };
+const readNav = () => { try { return localStorage.getItem('apui-nav') === 'collapsed'; } catch { return false; } };
 export const navCollapsed = writable<boolean>(readNav());
-navCollapsed.subscribe((c) => { try { localStorage.setItem('untangled-nav', c ? 'collapsed' : 'full'); } catch { /* ignore */ } });
+navCollapsed.subscribe((c) => { try { localStorage.setItem('apui-nav', c ? 'collapsed' : 'full'); } catch { /* ignore */ } });
 
 // A device another page wants the Clients page to open (MAC, upper case).
 export const focusMac = writable<string>('');

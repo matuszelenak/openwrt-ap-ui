@@ -197,7 +197,7 @@ function bandFromFreq(mhz: number): Band {
 // Sources, in order, per AP interface:
 //   1. hostapd.<ifname> get_clients — present on every OpenWRT Wi-Fi router
 //      (wpad), needs no rpcd module; carries freq (→ band) and signal.
-//   2. iwinfo assoclist — needs rpcd-mod-iwinfo (untangled-full only).
+//   2. iwinfo assoclist — needs rpcd-mod-iwinfo.
 // Interface names come from `network.wireless status`; if that fails we fall
 // back to listing the hostapd.* ubus objects directly.
 async function getWirelessAssoc(): Promise<{

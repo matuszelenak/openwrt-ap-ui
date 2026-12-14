@@ -27,7 +27,7 @@ type Seed = { name: string; kind: string; band: '5' | '24' | 'wired'; dbm?: numb
 const SEED: Seed[] = [
   // 5 GHz (12)
   { name: 'Living Room Apple TV', kind: 'tv', band: '5', dbm: -48 },
-  { name: "Krish's iPhone 15", kind: 'phone', band: '5', dbm: -52 },
+  { name: "Alex's iPhone 15", kind: 'phone', band: '5', dbm: -52 },
   { name: "Maya's MacBook Pro", kind: 'laptop', band: '5', dbm: -57 },
   { name: 'Office iMac', kind: 'desktop', band: '5', dbm: -45 },
   { name: 'iPad Pro', kind: 'tablet', band: '5', dbm: -61 },
@@ -79,9 +79,9 @@ const UPTIME = 6 * 86400 + 4 * 3600 + 23 * 60; // 6d 4h 23m
 // ---- per-object mock responses (return the inner `data`; call() wraps it) --
 function board() {
   return {
-    model: 'UnTangled Demo Router (mock)',
+    model: 'Demo Access Point (mock)',
     board_name: 'generic/demo',
-    hostname: 'untangled-demo',
+    hostname: 'ap-demo',
     release: { distribution: 'OpenWRT', version: '24.10.0', description: 'OpenWRT 24.10.0 (mock)' }
   };
 }

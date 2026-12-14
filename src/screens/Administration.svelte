@@ -51,7 +51,7 @@
   }
   onMount(load);
 
-  // Default page: is "/" UnTangled? Also show an escape hatch to LuCI when it exists.
+  // Default page: does "/" open this UI? Also show an escape hatch to LuCI when it exists.
   let home = false;
   let homeBusy = false;
   let hasLuci = false;
