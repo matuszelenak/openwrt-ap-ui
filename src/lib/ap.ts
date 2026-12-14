@@ -140,14 +140,15 @@ function networkOptions(net: Record<string, any>): NetOption[] {
 }
 
 export async function loadAp(): Promise<ApSnapshot> {
-  const [wr, nr, status] = await Promise.all([
+  const [wr, nr, status, board] = await Promise.all([
     uciGet('wireless'),
     uciGet('network').catch(() => ({})),
     // luci-rpc's copy carries per-interface iwinfo (chip, supported widths,
     // live channel); `network.wireless status` does not, so prefer it.
     call<Record<string, any>>('luci-rpc', 'getWirelessDevices')
       .catch(() => wirelessStatus())
-      .catch(() => ({} as Record<string, any>))
+      .catch(() => ({} as Record<string, any>)),
+    call<any>('system', 'board').then((b) => str(b?.board_name)).catch(() => '')
   ]);
   const wl = values(wr);
   const net = values(nr);
@@ -201,6 +202,10 @@ export async function loadAp(): Promise<ApSnapshot> {
       r.liveTxpower = typeof iw?.txpower === 'number' ? iw.txpower : null;
     } catch { /* leave unknown */ }
   }));
+  for (const r of radios) {
+    const drop = WIDTH_QUIRKS[board]?.[r.band];
+    if (drop) r.htmodes = r.htmodes.filter((h) => !drop.includes(h));
+  }
   const radioBand = new Map(radios.map((r) => [r.id, r.band]));
 
   // wifi-station / wifi-vlan sections (extra passwords), keyed by the
@@ -463,6 +468,17 @@ export async function channelOptions(r: Radio): Promise<ChannelOpt[]> {
   if (r.channel && !opts.some((o) => o.v === r.channel)) opts.splice(1, 0, { v: r.channel, label: `${r.channel} (current)` });
   return opts;
 }
+
+/**
+ * Widths the driver advertises but the board cannot use to any benefit, by
+ * `system board` board_name and band. The U6 Lite's MT7915 is wired 2x2 and
+ * does 160 MHz with one spatial stream only (HE MCS/NSS set 160 MHz: 1 stream),
+ * so HE160 peaks at the same 1201 Mbit/s as HE80 x2 while using twice the
+ * spectrum, all of it DFS. UniFi's own firmware does not offer it either.
+ */
+const WIDTH_QUIRKS: Record<string, Partial<Record<Band, string[]>>> = {
+  'ubnt,unifi-6-lite': { '5': ['VHT160', 'HE160', 'EHT160'] }
+};
 
 /** Widths offered for this radio: what the driver reports, plus the configured one if it is not among them. */
 export function htmodeOptions(r: Radio): string[] {
