@@ -1,4 +1,6 @@
-> **AP fork (`ap-mode` branch).** This fork turns UnTangled into an interface for an OpenWrt
+> # OpenWRT-AP-UI
+>
+> **Personal fork of UnTangled (`ap-mode` branch).** It turns UnTangled into an interface for an OpenWrt
 > *access point*: a device that bridges several VLANs/SSIDs to a router and has no WAN, DHCP
 > server or firewall of its own. Router screens are hidden. Instead it has:
 >

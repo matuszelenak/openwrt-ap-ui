@@ -57,7 +57,7 @@
   async function toggleHome(e: Event) {
     const el = e.target as HTMLInputElement;
     homeBusy = true;
-    try { await setDefaultPage(el.checked); home = el.checked; toast(home ? 'UnTangled is now the default page' : 'Default page restored'); }
+    try { await setDefaultPage(el.checked); home = el.checked; toast(home ? 'This UI is now the default page' : 'Default page restored'); }
     catch { el.checked = home; toast('Could not change the default page'); }
     finally { homeBusy = false; }
   }
@@ -119,7 +119,7 @@
   <div class="panel" style="max-width:720px;margin-bottom:18px">
     <div class="panel-h"><h2>Default page</h2></div>
     <div class="panel-b">
-      <div class="form-row"><div class="lbl">Open UnTangled at this device's address<Help text="Makes UnTangled the page you land on when you type this device's address. LuCI, if installed, keeps working at /cgi-bin/luci — nothing is removed, and you can switch back any time." /></div>
+      <div class="form-row"><div class="lbl">Open this UI at the device's address<Help text="Makes this UI the page you land on when you type this device's address. LuCI, if installed, keeps working at /cgi-bin/luci — nothing is removed, and you can switch back any time." /></div>
         <div class="ctl"><label class="toggle"><input type="checkbox" checked={home} disabled={homeBusy} on:change={toggleHome} /><span class="track"></span><span class="knob"></span></label>
           {#if hasLuci}<a class="hint" href="/cgi-bin/luci" target="_blank" rel="noopener">Open LuCI</a>{/if}</div></div>
     </div>

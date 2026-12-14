@@ -53,9 +53,9 @@
   </div></div>
 
   <div class="panel" style="margin-bottom:18px">
-    <div class="panel-h"><h2>UnTangled (AP fork)</h2><span class="sub">installed {appVersion}</span></div>
-    <div class="panel-b"><span class="hint">This build comes from the <span class="mono">ap-mode</span> fork and is installed with
-      <span class="mono">scripts/deploy-ap.sh</span>, not from a package feed. Updating from upstream's feed would replace it with the router UI,
+    <div class="panel-h"><h2>OpenWRT-AP-UI</h2><span class="sub">installed {appVersion}</span></div>
+    <div class="panel-b"><span class="hint">This UI (a fork of UnTangled, <span class="mono">ap-mode</span> branch) is installed with
+      <span class="mono">scripts/deploy-ap.sh</span>, not from a package feed. Installing UnTangled from upstream's feed would replace it with the router UI,
       so there is no update button here: redeploy from the fork instead.</span></div>
   </div>
 

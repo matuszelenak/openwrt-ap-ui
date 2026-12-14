@@ -36,17 +36,16 @@
     <div class="auth-hero-glow"></div>
     <div class="auth-hero-body">
       <div class="auth-brand">
-        <span class="logo"><Icon name="i-wifi" size={22} /></span>
+        <span class="logo"><img src="openwrt-logo.svg" alt="" /></span>
         <span class="auth-brand-txt">
-          <b>UnTangled</b>
-          <small>Router UI</small>
+          <b>OpenWRT-AP-UI</b>
         </span>
       </div>
-      <h2>Your router,<br />untangled.</h2>
-      <p>All the power of your OpenWRT router, in an interface the whole household can use.</p>
+      <h2>Your access point,<br />at a glance.</h2>
+      <p>SSIDs, VLANs, radios and clients of this OpenWrt access point, in one place.</p>
       <ul class="auth-points">
-        <li><Icon name="i-shield" size={17} /> Signs in with your existing router account</li>
-        <li><Icon name="i-lock" size={17} /> Runs entirely on your router — nothing leaves your network</li>
+        <li><Icon name="i-shield" size={17} /> Signs in with the device's own root account</li>
+        <li><Icon name="i-lock" size={17} /> Runs entirely on the access point — nothing leaves your network</li>
         <li><Icon name="i-check" size={17} /> LuCI keeps working, untouched</li>
       </ul>
     </div>
@@ -65,9 +64,9 @@
 
     <form class="auth-card" on:submit={submit} novalidate>
       <div class="auth-card-head">
-        <span class="logo logo-lg"><Icon name="i-wifi" size={26} /></span>
+        <span class="logo logo-lg"><img src="openwrt-logo.svg" alt="" /></span>
         <h1>Sign in</h1>
-        <p>Use your router's admin credentials to continue.</p>
+        <p>Use the access point's admin credentials to continue.</p>
       </div>
 
       {#if error}

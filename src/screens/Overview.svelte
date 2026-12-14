@@ -59,9 +59,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Access Point</div>
-    <h1>{board?.hostname ?? 'Overview'}</h1>
-    <p>{board ? `${board.model} · ${board.firmware}` : 'Radios, networks and clients at a glance.'}</p>
+    <h1 class="model">{board?.model || 'Overview'}</h1>
+    <p>{board ? [board.hostname && board.hostname !== 'OpenWrt' ? board.hostname : '', board.firmware].filter(Boolean).join(' · ') : 'Radios, networks and clients at a glance.'}</p>
   </div>
 </div>
 
@@ -153,6 +152,7 @@
 {/if}
 
 <style>
+  .page-head h1.model { font-size: 30px; letter-spacing: -.5px; }
   .tile .v { white-space: nowrap; }
   .tile .v.down { color: var(--crit); }
   .tile .hint { margin-top: 2px; }

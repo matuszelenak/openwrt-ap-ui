@@ -65,8 +65,8 @@
 
 <div class="app">
   <div class="brandbar">
-    <div class="logo"><svg width="18" height="18" aria-hidden="true"><use href="#i-wifi" /></svg></div>
-    <div class="brand-txt"><b>UnTangled</b><span>Access&nbsp;Point</span></div>
+    <div class="logo"><img src="openwrt-logo.svg" alt="" /></div>
+    <div class="brand-txt"><b>OpenWRT-AP-UI</b></div>
   </div>
 
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
@@ -78,7 +78,7 @@
     {:else if activePlugin}
       <PluginHost plugin={activePlugin} />
     {:else}
-      <Placeholder id={$route} title={titles[$route] ?? 'UnTangled'} />
+      <Placeholder id={$route} title={titles[$route] ?? 'OpenWRT-AP-UI'} />
     {/if}
   </main>
 </div>

@@ -38,7 +38,7 @@
 
 <header class="topbar">
   <button class="hamburger" on:click={onMenu} aria-label="Open menu"><Icon name="i-menu" size={20} /></button>
-  <div class="model">{model || 'Access point'} <small>{[firmware, `UnTangled ${version}`].filter(Boolean).join(' · ')}</small></div>
+  <div class="model">{model || 'Access point'} <small>{[firmware, `OpenWRT-AP-UI ${version}`].filter(Boolean).join(' · ')}</small></div>
   <div class="top-spacer"></div>
   <button class="tbtn" id="cmdBtn" on:click={() => paletteOpen.set(true)} aria-label="Search">
     <Icon name="i-search" /><span class="lbltxt">Search</span><kbd class="kbd">⌘K</kbd>
