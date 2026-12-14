@@ -1,0 +1,22 @@
+#!/bin/sh
+# openwrt-ap-ui: client-name learning. udhcpsnoop does nothing until it is told
+# which port to watch; point it at the bridge's wired port(s), which carry every
+# VLAN the AP bridges. A config that already names a device is left alone.
+# (scripts/deploy-ap.sh does the same from etc/config/dhcpsnoop.)
+grep -q '^config device' /etc/config/dhcpsnoop 2>/dev/null && exit 0
+
+bridge="$(uci show network 2>/dev/null | sed -n "s/^network\.\([^.]*\)\.type='bridge'\$/\1/p" | head -n1)"
+ports="$(uci -q get "network.$bridge.ports")"
+[ -n "$ports" ] || ports=lan
+
+touch /etc/config/dhcpsnoop
+for p in $ports; do
+	s="$(uci add dhcpsnoop device)"
+	uci set "dhcpsnoop.$s.name=$p"
+	uci set "dhcpsnoop.$s.ingress=1"
+	uci set "dhcpsnoop.$s.egress=1"
+done
+uci commit dhcpsnoop
+/etc/init.d/dhcpsnoop enable 2>/dev/null
+/etc/init.d/dhcpsnoop restart 2>/dev/null
+exit 0

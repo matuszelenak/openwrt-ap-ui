@@ -1,6 +1,6 @@
 {
   "name": "openwrt-ap-ui",
-  "version": "0.1.19-ap.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "UnTangled — a modern web interface for OpenWRT (LuCI alternative)",

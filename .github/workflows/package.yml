@@ -1,0 +1,184 @@
+name: Package
+
+# Builds OpenWRT-AP-UI into an OpenWrt package (.apk, OpenWrt 25.12 and newer).
+#
+#   push to main / pull request   build, type-check, keep the .apk as a run artifact
+#   push a tag v*                 the same, then publish a GitHub Release with the .apk
+#   Actions tab -> Run workflow   build on demand
+#
+# Cut a release:
+#     git tag v0.2.0 && git push origin v0.2.0
+#
+# The package is architecture-independent (PKGARCH:=all): the UI is static files
+# and the two services are ucode scripts, so one .apk fits every board.
+#
+# Signing: with no APK_KEY repository secret the SDK signs with a throwaway key,
+# so install with `apk add --allow-untrusted`. Its dependencies still come,
+# verified, from the official OpenWrt feeds.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write        # create the GitHub Release
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # SDK the package is built with. Any 25.12+ SDK gives the same result.
+  SDK: x86_64-25.12.6
+
+jobs:
+  build:
+    name: Build openwrt-ap-ui.apk
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Determine version
+        id: ver
+        run: |
+          set -eu
+          BASE="$(sed -n 's/^PKG_VERSION:=//p' openwrt/ap/Makefile)"
+          SHA="$(git rev-parse --short=8 HEAD)"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            # v0.2.0 -> 0.2.0. apk only accepts dotted numbers here.
+            VERSION="${GITHUB_REF_NAME#v}"
+            echo "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*$' \
+              || { echo "::error::tag ${GITHUB_REF_NAME} is not a plain version like v0.2.0"; exit 1; }
+            UI_VERSION="$VERSION"
+          else
+            # Development build: <next version>~<commit>, e.g. 0.2.0~1a2b3c4d
+            VERSION="${BASE}~${SHA}"
+            UI_VERSION="${BASE}-dev.${SHA}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "ui_version=${UI_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Package version ${VERSION}, UI shows ${UI_VERSION}"
+
+      - name: Type-check
+        run: npm run check
+
+      - name: Build the UI
+        env:
+          UI_VERSION: ${{ steps.ver.outputs.ui_version }}
+        run: |
+          # The UI shows package.json's version (Software page); make it match the package.
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version=process.env.UI_VERSION;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          npm run build
+
+      - name: Assemble the SDK feed
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -eux
+          # gh-action-sdk mounts FEED_DIR as a package feed and builds the
+          # directory named after the package. Lay out what openwrt/ap/Makefile
+          # installs from: the shared files, the AP services, and the built UI.
+          rm -rf feed
+          mkdir -p feed/openwrt-ap-ui
+          cp openwrt/ap/Makefile feed/openwrt-ap-ui/Makefile
+          cp -r openwrt/files feed/openwrt-ap-ui/files
+          cp -r openwrt/files-ap feed/openwrt-ap-ui/files-ap
+          mkdir -p feed/openwrt-ap-ui/files/www/untangled
+          cp -r dist/. feed/openwrt-ap-ui/files/www/untangled/
+          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${VERSION}/" feed/openwrt-ap-ui/Makefile
+          grep '^PKG_VERSION' feed/openwrt-ap-ui/Makefile
+          # The services are scripts: catch a syntax slip before it is packaged.
+          sh -n feed/openwrt-ap-ui/files-ap/etc/init.d/apmon
+          sh -n feed/openwrt-ap-ui/files-ap/etc/init.d/clientnames
+          sh -n feed/openwrt-ap-ui/files-ap/etc/uci-defaults/92-openwrt-ap-ui
+          sh -n feed/openwrt-ap-ui/files/etc/uci-defaults/90-untangled
+          python3 -m json.tool feed/openwrt-ap-ui/files/usr/share/rpcd/acl.d/untangled.json > /dev/null
+
+      - name: Build the package (OpenWrt SDK)
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: ${{ env.SDK }}
+          FEED_DIR: ${{ github.workspace }}/feed
+          FEEDNAME: apui
+          PACKAGES: openwrt-ap-ui
+          # The feed is assembled fresh (not a git checkout), and the action's
+          # init-script format check runs `git diff` inside it, which fails.
+          NO_SHFMT_CHECK: 1
+          V: s
+          # INDEX=1 also writes packages.adb, so the output is a usable feed.
+          # PRIVATE_KEY is optional: unset means a throwaway signing key.
+          INDEX: 1
+          PRIVATE_KEY: ${{ secrets.APK_KEY }}
+
+      - name: Collect the package
+        env:
+          HAVE_APK_KEY: ${{ secrets.APK_KEY != '' }}
+        run: |
+          set -eux
+          mkdir -p out
+          find bin/packages -type f -name 'openwrt-ap-ui*.apk' -exec cp -v {} out/ \;
+          [ -n "$(ls -A out)" ] || { echo "::error::the SDK produced no package; see the build log above"; exit 1; }
+          # A fixed name too, so releases/latest/download/openwrt-ap-ui.apk always works.
+          cp "$(ls out/openwrt-ap-ui-*.apk | head -n1)" out/openwrt-ap-ui.apk
+          ls -l out
+          [ "$HAVE_APK_KEY" = true ] \
+            || echo "::notice title=Unsigned build::no APK_KEY secret, so the package is signed with a throwaway key. Install it with: apk add --allow-untrusted"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: openwrt-ap-ui-apk
+          path: out
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref_type == 'tag'
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@v7
+        with:
+          name: openwrt-ap-ui-apk
+          path: out
+
+      - name: Create / update the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            ## OpenWRT-AP-UI ${{ github.ref_name }}
+
+            A web interface for an OpenWrt access point. For **OpenWrt 25.12 and newer** (apk), any board.
+
+            **Install or upgrade**, on the access point:
+
+            ```sh
+            wget -O /tmp/openwrt-ap-ui.apk https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/openwrt-ap-ui.apk
+            apk update
+            apk add --allow-untrusted /tmp/openwrt-ap-ui.apk
+            ```
+
+            `apk` installs what the package depends on from the official OpenWrt feeds (rpcd modules, ucode, udhcpsnoop, lldpd and so on) and starts the two services. Then open `https://<ap-address>/untangled/` and sign in as root.
+
+            `--allow-untrusted` is needed because this package is not signed with a key your device knows; the dependencies are still verified.
+
+            If the upstream `untangled` package is installed, remove it first: `apk del untangled-full untangled`.
