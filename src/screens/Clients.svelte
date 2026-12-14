@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import Help from '../components/Help.svelte';
   import {
     loadAp, loadClients, disconnectClient, setAlias, fmtRate, fmtDuration, fmtBytes, signalBars, BAND_CLASS,
     type ApSnapshot, type ApClient
@@ -59,10 +58,17 @@
     finally { busy = ''; }
   }
 
+  // Stable order so rows don't jump on every refresh: named devices A–Z,
+  // then unnamed ones by MAC.
+  const byName = (a: ApClient, b: ApClient) =>
+    (a.name ? 0 : 1) - (b.name ? 0 : 1) ||
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) ||
+    a.mac.localeCompare(b.mac);
+
   $: q = filter.trim().toLowerCase();
   $: shown = q ? clients.filter((c) => [c.mac, c.ip, c.ssid, c.network, c.alias, c.hostname, c.vendor].some((x) => x.toLowerCase().includes(q))) : clients;
   $: groups = (snap?.ssids ?? [])
-    .map((s) => ({ s, rows: shown.filter((c) => c.ssid === s.ssid && c.network === s.network).sort((a, b) => b.signal - a.signal) }))
+    .map((s) => ({ s, rows: shown.filter((c) => c.ssid === s.ssid && c.network === s.network).sort(byName) }))
     .filter((g) => g.rows.length || !q);
   const vlanOf = (id: string) => snap?.networks.find((n) => n.id === id)?.vlan;
 </script>
@@ -78,59 +84,57 @@
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading clients…</div></div>
 {:else}
   {#each groups as { s, rows } (s.key)}
-    <div class="panel">
+    <div class="panel" class:empty={!rows.length}>
       <div class="panel-h">
         <h2>{s.ssid}</h2>
         <span class="sub">{s.network}{vlanOf(s.network) != null ? ` · VLAN ${vlanOf(s.network)}` : ''} · {rows.length} {rows.length === 1 ? 'client' : 'clients'}</span>
       </div>
       {#if rows.length}
-        <div style="overflow-x:auto">
-          <table class="clients">
+        <div class="tw">
+          <table class="clients ct">
             <thead>
               <tr>
-                <th>Device</th>
-                <th>Band</th>
-                <th>Signal</th>
-                <th>To client<Help text="The AP's current transmit rate to this device (PHY rate, not throughput)." /></th>
-                <th>From client</th>
-                <th>Connected</th>
-                <th>Traffic<Help text="Bytes sent to / received from this device since it associated." /></th>
-                <th></th>
+                <th class="c-dev">Device</th>
+                <th class="c-band">Band</th>
+                <th class="c-sig">Signal</th>
+                <th class="c-rate" title="Current PHY rates. ↓ = AP to device (its download), ↑ = device to AP. Not throughput.">Link rate</th>
+                <th class="c-phy" title="Channel width, modulation (MCS) and spatial streams of the last frame sent to the device.">PHY</th>
+                <th class="c-conn">Connected</th>
+                <th class="c-traf" title="Data since it connected. ↓ = sent to the device, ↑ = received from it.">Traffic</th>
+                <th class="c-act"></th>
               </tr>
             </thead>
             <tbody>
               {#each rows as c (c.ifname + c.mac)}
                 <tr>
-                  <td class="dev">
+                  <td class="c-dev">
                     {#if editing === c.ifname + c.mac}
                       <input class="rename" type="text" bind:value={draft} maxlength="64" placeholder={c.hostname || 'Name this device'}
                         use:focusEl on:keydown={(e) => renameKey(e, c)} on:blur={() => saveRename(c)} />
-                      <div class="hint">Enter to save · Esc to cancel · empty to remove</div>
+                      <div class="sub2">Enter saves · Esc cancels · empty removes</div>
                     {:else}
-                      <button class="namebtn" title="Rename" on:click={() => startRename(c)}>
-                        {#if c.name}<b>{c.name}</b>{:else}<b class="mono">{c.mac}</b>{/if}
-                        <span class="pencil">✎</span>
+                      <button class="namebtn" title={c.alias && c.hostname && c.hostname !== c.alias ? `Rename (announces itself as “${c.hostname}”)` : 'Rename'} on:click={() => startRename(c)}>
+                        <span class="nm" class:mono={!c.name}>{c.name || c.mac}</span><span class="pencil" aria-hidden="true">✎</span>
                       </button>
-                      {#if c.alias && c.hostname && c.hostname !== c.alias}<span class="hint" title="Name the device announced over DHCP">({c.hostname})</span>{/if}
-                      {#if c.randomMac}<span class="statechip st-sched" title="Locally administered (randomized/private) MAC">private MAC</span>{/if}
-                      <div class="hint mono">{#if c.name}{c.mac}{/if}{#if c.name && c.ip} · {/if}{c.ip}</div>
-                      {#if c.vendor}<div class="hint" title="DHCP vendor class">{c.vendor}</div>{/if}
+                      {#if c.randomMac}<span class="tag" title="Randomized (private) MAC: the device uses a different one per network">private</span>{/if}
+                      <div class="sub2 mono" title={c.vendor ? `DHCP vendor class: ${c.vendor}` : ''}>
+                        {#if c.ip}<span>{c.ip}</span>{/if}
+                        {#if c.name}<span>{c.mac}</span>{/if}
+                      </div>
                     {/if}
                   </td>
-                  <td><span class="bandchip {BAND_CLASS[c.band]}">{c.band === '24' ? '2.4' : c.band} GHz</span><div class="hint mono">{c.ifname}</div></td>
-                  <td class="mono"><span class="bars b{signalBars(c.signal)}"><i></i><i></i><i></i><i></i></span> {c.signal ? `${c.signal} dBm` : '—'}</td>
-                  <td class="mono">{fmtRate(c.txKbps)}<div class="hint">{[c.txMhz ? `${c.txMhz} MHz` : '', c.txDesc].filter(Boolean).join(' · ')}</div></td>
-                  <td class="mono">{fmtRate(c.rxKbps)}</td>
-                  <td class="mono">{fmtDuration(c.connectedSec)}</td>
-                  <td class="mono">↓ {fmtBytes(c.txBytes)}<div class="hint">↑ {fmtBytes(c.rxBytes)}</div></td>
-                  <td style="text-align:right"><button class="btn sm" on:click={() => kick(c)} disabled={busy === c.mac}>Disconnect</button></td>
+                  <td class="c-band"><span class="bandchip {BAND_CLASS[c.band]}" title={c.ifname}>{c.band === '24' ? '2.4' : c.band} GHz</span></td>
+                  <td class="c-sig mono"><span class="bars b{signalBars(c.signal)}"><i></i><i></i><i></i><i></i></span>{c.signal ? `${c.signal} dBm` : '—'}</td>
+                  <td class="c-rate mono"><div>↓ {fmtRate(c.txKbps)}</div><div class="sub2">↑ {fmtRate(c.rxKbps)}</div></td>
+                  <td class="c-phy"><div>{c.txMhz ? `${c.txMhz} MHz` : '—'}</div><div class="sub2">{c.txDesc}</div></td>
+                  <td class="c-conn mono">{fmtDuration(c.connectedSec)}</td>
+                  <td class="c-traf mono"><div>↓ {fmtBytes(c.txBytes)}</div><div class="sub2">↑ {fmtBytes(c.rxBytes)}</div></td>
+                  <td class="c-act"><button class="btn sm" on:click={() => kick(c)} disabled={busy === c.mac}>Disconnect</button></td>
                 </tr>
               {/each}
             </tbody>
           </table>
         </div>
-      {:else}
-        <div class="panel-b hint">Nobody connected.</div>
       {/if}
     </div>
   {/each}
@@ -142,15 +146,42 @@
 <style>
   .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
   .tsearch { min-width: 240px; }
-  td .statechip { margin-left: 6px; }
-  .namebtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-  .namebtn .pencil { opacity: 0; font-size: 12px; color: var(--muted); }
+  .panel { margin-bottom: 18px; }
+  .panel.empty .panel-h { border-bottom: 0; }
+  .panel.empty h2 { color: var(--muted); }
+
+  /* One fixed column grid for every SSID's table, so columns line up from
+     panel to panel; lower-priority columns drop out as the panel narrows. */
+  .tw { container-type: inline-size; }
+  .ct { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  .ct th, .ct td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  .ct td { padding-top: 10px; padding-bottom: 10px; font-variant-numeric: tabular-nums; }
+  .ct th[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .c-band { width: 104px; }
+  .c-sig  { width: 112px; }
+  .c-rate { width: 136px; }
+  .c-phy  { width: 150px; }
+  .c-conn { width: 100px; }
+  .c-traf { width: 112px; }
+  .c-act  { width: 128px; text-align: right; text-overflow: clip !important; }
+  @container (max-width: 1000px) { .c-phy { display: none; } }
+  @container (max-width: 820px)  { .c-conn { display: none; } }
+  @container (max-width: 700px)  { .c-traf { display: none; } }
+  @container (max-width: 580px)  { .c-rate { display: none; } }
+
+  .sub2 { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
+  .sub2.mono { display: flex; gap: 10px; align-items: center; }
+  .tag { font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+         color: var(--warn, #b45309); border: 1px solid currentColor; border-radius: 5px; padding: 0 5px; line-height: 15px; opacity: .8; margin-left: 8px; vertical-align: 1px; }
+
+  .namebtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+  .namebtn .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+  .namebtn .pencil { opacity: 0; font-size: 12px; color: var(--muted); flex: none; }
   .namebtn:hover .pencil, .namebtn:focus-visible .pencil { opacity: 1; }
   .namebtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-  .rename { min-width: 200px; }
-  .dev { min-width: 190px; }
-  .panel { margin-bottom: 18px; }
-  .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; margin-right: 4px; vertical-align: -1px; }
+  .rename { width: 100%; max-width: 280px; box-sizing: border-box; }
+
+  .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; margin-right: 6px; vertical-align: -1px; }
   .bars i { width: 3px; background: var(--line); border-radius: 1px; }
   .bars i:nth-child(1) { height: 4px; } .bars i:nth-child(2) { height: 6px; } .bars i:nth-child(3) { height: 9px; } .bars i:nth-child(4) { height: 12px; }
   .bars.b1 i:nth-child(-n+1), .bars.b2 i:nth-child(-n+2), .bars.b3 i:nth-child(-n+3), .bars.b4 i:nth-child(-n+4) { background: var(--accent); }
