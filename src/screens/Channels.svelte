@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
+  import InterferenceChart from '../components/InterferenceChart.svelte';
   import {
-    loadAp, survey, busyBetween, busyOfDwell, mhzToChannel, scan, signalBars, BAND_CLASS,
+    loadAp, survey, busyBetween, busyOfDwell, mhzToChannel, scan, signalBars, radioSpan, BAND_CLASS,
     type Radio, type SurveyPoint, type Neighbour
   } from '../lib/ap';
   import { toast } from '../lib/toast';
@@ -18,7 +19,7 @@
   let timer: ReturnType<typeof setInterval> | undefined;
 
   // scan results per radio (kept while the page is open)
-  type ScanResult = { at: number; nets: Neighbour[]; dwell: SurveyPoint[] };
+  type ScanResult = { at: number; nets: Neighbour[]; dwell: SurveyPoint[]; own: { center: number; width: number } | null };
   let scans: Record<string, ScanResult> = {};
   let scanning = '';
 
@@ -53,7 +54,9 @@
     try {
       const nets = await scan(r.ifnames[0]);
       const dwell = await survey(r.ifnames[0]).catch(() => [] as SurveyPoint[]);
-      scans[r.id] = { at: Date.now(), nets: nets.sort((a, b) => b.signal - a.signal), dwell };
+      const own = await radioSpan(r.ifnames[0]);
+      scans[r.id] = { at: Date.now(), nets: nets.sort((a, b) => b.signal - a.signal), dwell, own };
+      assignSlots(r.id, scans[r.id].nets);
       prev[r.id] = dwell;  // the scan moved the counters; restart the live delta
     } catch (e) {
       toast(`Scan failed: ${(e as Error).message}`);
@@ -63,24 +66,40 @@
   $: r = radios[sel];
   $: res = r ? scans[r.id] : undefined;
 
-  // One bar per channel the radio can use: busy % from the scan dwell (or the
-  // live figure for our own channel) and how many networks sit on it.
-  interface Col { ch: number; busy: number | null; nets: number; strongest: number | null; mine: boolean; }
-  $: cols = ((): Col[] => {
-    if (!r || !res) return [];
-    const chans = [...new Set(res.dwell.map((p) => mhzToChannel(p.mhz)))].filter((c) => Number.isInteger(c) && c > 0).sort((a, b) => a - b);
-    return chans.map((ch) => {
-      const here = res!.nets.filter((n) => n.channel === ch);
-      const p = res!.dwell.find((x) => mhzToChannel(x.mhz) === ch);
-      const mine = ch === r.liveChannel;
-      return {
-        ch, mine,
-        busy: mine ? (liveBusy[r.id] ?? null) : p ? busyOfDwell(p) : null,
-        nets: here.length,
-        strongest: here.length ? Math.max(...here.map((n) => n.signal)) : null
-      };
-    });
+  // Channels the radio listened on during the scan, and how busy each was
+  // (our own channel uses the live figure: the dwell there is meaningless).
+  $: chans = !res ? [] : [...new Set(res.dwell.map((p) => mhzToChannel(p.mhz)))].filter((c) => Number.isInteger(c) && c > 0).sort((a, b) => a - b);
+  $: busy = ((): Record<number, number | null> => {
+    const out: Record<number, number | null> = {};
+    if (!r || !res) return out;
+    for (const ch of chans) {
+      const p = res.dwell.find((x) => mhzToChannel(x.mhz) === ch);
+      out[ch] = ch === r.liveChannel ? (liveBusy[r.id] ?? null) : p ? busyOfDwell(p) : null;
+    }
+    return out;
   })();
+
+  // Colour: the eight strongest networks (grouped by name, so all access
+  // points of one network share a colour) get a hue each; the rest are grey.
+  // A network keeps its hue across rescans while it stays in the top eight.
+  const keyOf = (n: Neighbour) => n.ssid || n.bssid;
+  let slots: Record<string, Record<string, number>> = {};
+  function assignSlots(radio: string, nets: Neighbour[]) {
+    const best = new Map<string, number>();
+    for (const n of nets) best.set(keyOf(n), Math.max(best.get(keyOf(n)) ?? -999, n.signal));
+    const top = [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k]) => k);
+    const prevMap = slots[radio] ?? {};
+    const next: Record<string, number> = {};
+    for (const k of top) if (prevMap[k]) next[k] = prevMap[k];
+    const used = new Set(Object.values(next));
+    for (const k of top) if (!next[k]) { let s = 1; while (used.has(s)) s++; next[k] = s; used.add(s); }
+    slots = { ...slots, [radio]: next };
+  }
+  $: slotMap = r ? slots[r.id] ?? {} : {};
+  $: slotOf = (n: Neighbour): number | null => slotMap[keyOf(n)] ?? null;
+  $: legend = Object.entries(slotMap).sort((a, b) => a[1] - b[1]);
+  $: greyCount = res ? new Set(res.nets.filter((n) => slotOf(n) == null).map(keyOf)).size : 0;
+  let hl: string | null = null;
 
   // 2.4 GHz: suggest the quietest of the non-overlapping channels 1/6/11.
   $: suggestion = ((): string => {
@@ -130,7 +149,7 @@
 
   <div class="panel">
     <div class="panel-h">
-      <h2><span class="bandchip {BAND_CLASS[r.band]}">{r.bandLabel}</span> Neighbouring networks</h2>
+      <h2><span class="bandchip {BAND_CLASS[r.band]}">{r.bandLabel}</span> Channel interference</h2>
       <button class="btn primary sm" on:click={() => runScan(r)} disabled={!!scanning}>{scanning === r.id ? 'Scanning…' : res ? 'Scan again' : 'Scan'}</button>
     </div>
     <div class="panel-b">
@@ -140,37 +159,30 @@
       {:else}
         {#if suggestion}<p class="suggest">{suggestion}</p>{/if}
 
-        <figure class="chart" aria-label="Channel load per channel">
-          <figcaption class="hint">Air busy per channel (%), during the scan. The bar for your channel is the live figure.</figcaption>
-          <div class="plot">
-            <div class="grid"><span style="bottom:50%"></span><span style="bottom:100%"></span></div>
-            <div class="yax"><span style="bottom:100%">100</span><span style="bottom:50%">50</span><span style="bottom:0">0</span></div>
-            <div class="cols" style="--n:{cols.length}">
-              {#each cols as c (c.ch)}
-                <div class="col" class:mine={c.mine}
-                  title={`Channel ${c.ch}${c.mine ? ' (yours)' : ''}: ${c.busy != null ? `${c.busy}% busy` : 'no reading'}, ${c.nets} network${c.nets === 1 ? '' : 's'}${c.strongest != null ? `, strongest ${c.strongest} dBm` : ''}`}>
-                  <div class="barwrap">
-                    {#if c.busy != null}<i class="bar" style="height:{Math.max(c.busy, 1)}%"></i>{:else}<i class="nobar"></i>{/if}
-                  </div>
-                </div>
-              {/each}
-            </div>
-          </div>
-          <div class="xlab" style="--n:{cols.length}">
-            {#each cols as c (c.ch)}
-              <div class:mine={c.mine}><b>{c.ch}</b><span>{c.nets || ''}</span></div>
-            {/each}
-          </div>
-          <div class="hint xcap">channel · <span class="netsk">networks</span> · <b class="minek">yours</b></div>
-        </figure>
+        <InterferenceChart nets={res.nets} band={r.band} channels={chans} own={res.own} mine={r.liveChannel}
+          {busy} {slotOf} {keyOf} bind:hl />
+        <div class="legend">
+          {#each legend as [k, slot] (k)}
+            {@const n = res.nets.find((x) => keyOf(x) === k)}
+            <button class="lg" class:on={hl === k} on:mouseenter={() => (hl = k)} on:mouseleave={() => (hl = null)}
+              on:focus={() => (hl = k)} on:blur={() => (hl = null)}>
+              <i style="background:var(--ser-{slot})"></i>{n?.ssid || '(hidden)'}
+            </button>
+          {/each}
+          {#if greyCount}<span class="lg muted"><i class="g"></i>{greyCount} weaker network{greyCount === 1 ? '' : 's'}</span>{/if}
+          <span class="lg muted"><i class="mine"></i>This AP</span>
+          <Help text="Each shape is one access point heard during the scan: as wide as the block of channels it transmits on, as tall as its signal here. Overlapping shapes share airtime with each other. The Busy row is how much of the time each channel was in use while the scan listened on it." />
+        </div>
 
         <div style="overflow-x:auto;margin-top:16px">
           <table class="clients nt">
             <thead><tr><th>Network</th><th>Channel</th><th>Width</th><th>Signal</th><th>Security</th><th>BSSID</th></tr></thead>
             <tbody>
               {#each res.nets as n (n.bssid)}
-                <tr class:same={n.channel === r.liveChannel}>
-                  <td>{#if n.ssid}<b>{n.ssid}</b>{:else}<span class="hint">(hidden)</span>{/if}</td>
+                {@const slot = slotOf(n)}
+                <tr class:same={n.channel === r.liveChannel} class:hl={hl === keyOf(n)}
+                  on:mouseenter={() => (hl = keyOf(n))} on:mouseleave={() => (hl = null)}>
+                  <td><span class="sw" style={slot != null ? `background:var(--ser-${slot})` : ''}></span>{#if n.ssid}<b>{n.ssid}</b>{:else}<span class="hint">(hidden)</span>{/if}</td>
                   <td class="mono">{n.channel}{n.channel === r.liveChannel ? ' · yours' : ''}</td>
                   <td class="mono">{n.width} MHz</td>
                   <td class="mono"><span class="bars b{signalBars(n.signal)}"><i></i><i></i><i></i><i></i></span>{n.signal} dBm</td>
@@ -191,28 +203,15 @@
   .panel-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .suggest { margin: 0 0 14px; font-weight: 600; }
 
-  .chart { margin: 0; }
-  .chart figcaption { margin-bottom: 10px; }
-  .plot { position: relative; height: 150px; margin-left: 30px; }
-  .grid span { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line); }
-  .yax span { position: absolute; left: -30px; width: 24px; text-align: right; font-size: 10px; color: var(--muted); transform: translateY(50%); }
-  .cols, .xlab { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 2px; }
-  .cols { position: absolute; inset: 0; border-bottom: 1px solid var(--line); }
-  .col { position: relative; cursor: default; }
-  .col:hover { background: var(--panel-2); border-radius: 4px 4px 0 0; }
-  .barwrap { position: absolute; left: 22%; right: 22%; bottom: 0; top: 0; display: flex; align-items: flex-end; }
-  .bar { display: block; width: 100%; background: var(--accent); opacity: .55; border-radius: 4px 4px 0 0; }
-  .col.mine .bar { opacity: 1; }
-  .nobar { display: block; width: 100%; height: 2px; background: var(--line); }
-  .xlab { margin-left: 30px; margin-top: 6px; }
-  .xlab div { display: flex; flex-direction: column; align-items: center; font-size: 11px; color: var(--muted); line-height: 1.3; }
-  .xlab b { font-weight: 600; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
-  .xlab span { font-size: 10px; min-height: 13px; }
-  .xlab .mine b { color: var(--accent); font-weight: 800; }
-  .xcap { margin: 6px 0 0 30px; font-size: 11px; }
-  .netsk { font-size: 10px; }
-  .minek { color: var(--accent); }
-
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 10px 0 0 46px; font-size: 12px; }
+  .lg { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; color: var(--ink-dim); font: inherit; cursor: default; }
+  .lg.on { color: var(--ink); }
+  .lg.muted { color: var(--muted); }
+  .lg i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .lg i.g { background: var(--muted); opacity: .5; }
+  .lg i.mine { background: var(--accent-soft); border: 1px dashed var(--accent); }
+  .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 8px; background: var(--line-strong); vertical-align: 1px; }
+  .nt tr.hl td { background: var(--panel-2); }
   .nt td { white-space: nowrap; }
   .nt tr.same td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
   .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; margin-right: 6px; vertical-align: -1px; }

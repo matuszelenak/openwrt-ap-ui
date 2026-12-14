@@ -751,6 +751,20 @@ export const mhzToChannel = (mhz: number): number =>
 export interface Neighbour {
   ssid: string; bssid: string; channel: number; mhz: number; signal: number;
   width: number; security: string;
+  center: number;          // channel number at the middle of the occupied block
+}
+
+/** Width (MHz) and centre channel the radio itself is using right now. */
+export async function radioSpan(ifname: string): Promise<{ center: number; width: number } | null> {
+  try {
+    const iw = await call<any>('iwinfo', 'info', { device: ifname });
+    const ch = Number(iw?.channel);
+    if (!ch) return null;
+    const m = /(\d+)$/.exec(str(iw?.htmode));
+    const width = m ? Number(m[1]) : 20;
+    const c1 = Number(iw?.center_chan1);
+    return { center: width > 20 && c1 ? c1 : ch, width };
+  } catch { return null; }
 }
 
 /** Scan for other networks from one of the radio's AP interfaces. Takes the
@@ -759,9 +773,17 @@ export async function scan(ifname: string): Promise<Neighbour[]> {
   const r = await call<any>('iwinfo', 'scan', { device: ifname });
   return (r?.results ?? []).map((x: any): Neighbour => {
     const ht = x.ht_operation ?? {}, vht = x.vht_operation ?? {};
-    let width = 20;
-    if (ht.secondary_channel_offset && ht.secondary_channel_offset !== 'no secondary') width = 40;
-    if (Number(vht.channel_width) >= 80) width = Number(vht.channel_width);
+    const channel = Number(x.channel) || 0;
+    let width = 20, center = channel;
+    const off = str(ht.secondary_channel_offset);
+    if (off === 'above' || off === 'below') { width = 40; center = channel + (off === 'above' ? 2 : -2); }
+    const vw = Number(vht.channel_width), c1 = Number(vht.center_freq_1), c2 = Number(vht.center_freq_2);
+    if (vw >= 80 && c1) {
+      width = vw >= 160 ? 160 : 80; center = c1;
+      // newer encoding: 80 MHz + a second centre 8 channels away = 160 MHz
+      if (width === 80 && c2 && Math.abs(c2 - c1) === 8) { width = 160; center = c2; }
+      if (vw >= 160 && c2 && Math.abs(c2 - c1) > 8) width = 80; // 80+80: draw the primary block
+    }
     const e = x.encryption ?? {};
     let security = 'Open';
     if (e.enabled) {
@@ -771,8 +793,8 @@ export async function scan(ifname: string): Promise<Neighbour[]> {
         : a.includes('802.1x') ? 'Enterprise' : w.includes(2) ? (w.includes(1) ? 'WPA/WPA2' : 'WPA2') : w.length ? 'WPA' : 'WEP';
     }
     return {
-      ssid: str(x.ssid), bssid: str(x.bssid).toUpperCase(), channel: Number(x.channel) || 0, mhz: Number(x.mhz) || 0,
-      signal: Number(x.signal) || 0, width, security
+      ssid: str(x.ssid), bssid: str(x.bssid).toUpperCase(), channel, mhz: Number(x.mhz) || 0,
+      signal: Number(x.signal) || 0, width, security, center
     };
   });
 }

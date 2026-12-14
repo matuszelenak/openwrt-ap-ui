@@ -19,7 +19,8 @@
 >   the page flags a configured width the hardware cannot do. Also the minimum data rate
 >   (`cell_density`) and 802.11b rates.
 > - **Channels**: live air-busy % on the channel in use (survey deltas) and, on demand, a scan:
->   busy % per channel, neighbouring networks and a 1/6/11 suggestion on 2.4 GHz.
+>   an interference graph (each neighbour drawn over the channels it occupies, at its signal level),
+>   busy % per channel, a neighbour table and a 1/6/11 suggestion on 2.4 GHz.
 > - **Management IP**: static or DHCP. Changing the address you are on carries your session to the
 >   new address, where you confirm before the AP's rollback timer fires. IGMP/MLD snooping and
 >   querier on the bridge.
