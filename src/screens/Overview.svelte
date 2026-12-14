@@ -72,7 +72,7 @@
 {:else if !snap}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading status…</div></div>
 {:else}
-  <div class="ov">
+  <div class="ovwrap"><div class="ov">
     <aside class="panel dev">
       <div class="dev-h">
         <h1>{board?.model || 'Access point'}</h1>
@@ -163,10 +163,11 @@
         {/if}
       </section>
     </div>
-  </div>
+  </div></div>
 {/if}
 
 <style>
+  .ovwrap { container-type: inline-size; }
   .ov { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
   .ov-main { display: grid; gap: 16px; min-width: 0; }
   .dev-h { padding: 16px 16px 12px; border-bottom: 1px solid var(--line-soft); }
@@ -203,6 +204,6 @@
   .tcn { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tcs { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-  @media (max-width: 1000px) { .ov { grid-template-columns: minmax(0, 1fr); } }
-  @media (max-width: 560px) { .radio + .radio { border-left: 0; border-top: 1px solid var(--line-soft); } }
+  @container (max-width: 860px) { .ov { grid-template-columns: minmax(0, 1fr); } }
+  @container (max-width: 560px) { .radio + .radio { border-left: 0; border-top: 1px solid var(--line-soft); } }
 </style>

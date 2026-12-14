@@ -186,14 +186,17 @@
   .c-phy  { width: 150px; }
   .c-conn { width: 100px; }
   .c-traf { width: 112px; }
-  .c-act  { width: 184px; text-align: right; text-overflow: clip !important; }
+  .c-act  { width: 176px; text-align: right; text-overflow: clip !important; }
   .blk { margin-left: 4px; color: var(--crit); }
-  @container (max-width: 1000px) { .c-phy { display: none; } }
-  @container (max-width: 820px)  { .c-conn { display: none; } }
-  @container (max-width: 700px)  { .c-traf { display: none; } }
+  /* Fixed columns add up to ~890px; the device column needs ~230px for a
+     name and MAC, so each column goes before the names get squeezed. */
+  @container (max-width: 1130px) { .c-phy { display: none; } }
+  @container (max-width: 980px)  { .c-conn { display: none; } }
+  @container (max-width: 870px)  { .c-traf { display: none; } }
+  @container (max-width: 760px)  { .c-band { display: none; } }
   /* Phone: each client becomes a two-line card — name / band + signal, with
      the button on the right. */
-  @container (max-width: 560px) {
+  @container (max-width: 660px) {
     .ct, .ct tbody { display: block; }
     .ct thead { display: none; }
     .ct tr { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "dev dev act" "band sig act";
@@ -201,7 +204,7 @@
     .ct tr:last-child { border-bottom: 0; }
     .ct td { display: none; padding: 0; border: 0; }
     .ct td.c-dev { display: block; grid-area: dev; min-width: 0; }
-    .ct td.c-band { display: block; grid-area: band; width: auto; }
+    .ct td.c-band, .ct th.c-band { display: block; grid-area: band; width: auto; }
     .ct td.c-sig { display: block; grid-area: sig; width: auto; }
     .ct td.c-act { display: block; grid-area: act; width: auto; }
   }
@@ -212,7 +215,7 @@
          color: var(--warn, #b45309); border: 0; background: var(--warn-soft); border-radius: var(--r-ctl); padding: 0 6px; line-height: 18px; margin-left: 8px; vertical-align: 1px; }
 
   .namebtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-  .namebtn .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+  .namebtn .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
   .namebtn .pencil { opacity: 0; font-size: 12px; color: var(--muted); flex: none; }
   .namebtn:hover .pencil, .namebtn:focus-visible .pencil { opacity: 1; }
   .namebtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }

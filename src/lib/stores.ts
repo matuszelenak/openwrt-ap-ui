@@ -44,3 +44,8 @@ export const paletteOpen = writable(false);
 // Set by main.ts when this page was opened at a new management address; the
 // shell then shows the keep/revert countdown for the rest of the rollback window.
 export const pendingHandoff = writable<{ deadline: number; oldHost: string } | null>(null);
+
+// Sidebar: full width with labels, or collapsed to an icon rail. Remembered.
+const readNav = () => { try { return localStorage.getItem('untangled-nav') === 'collapsed'; } catch { return false; } };
+export const navCollapsed = writable<boolean>(readNav());
+navCollapsed.subscribe((c) => { try { localStorage.setItem('untangled-nav', c ? 'collapsed' : 'full'); } catch { /* ignore */ } });

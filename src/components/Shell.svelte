@@ -17,7 +17,7 @@
   import ConfirmApply from './ConfirmApply.svelte';
   import PluginHost from './PluginHost.svelte';
   import { onMount } from 'svelte';
-  import { route, pendingHandoff } from '../lib/stores';
+  import { route, pendingHandoff, navCollapsed } from '../lib/stores';
   import { startRollbackConfirm } from '../lib/confirm';
   import { toast } from '../lib/toast';
   import { titles } from '../lib/nav';
@@ -63,7 +63,7 @@
   $: activePlugin = $plugins.find((p) => p.id === $route) || null;
 </script>
 
-<div class="app">
+<div class="app" class:nav-collapsed={$navCollapsed}>
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
   <Sidebar open={sidebarOpen} onNavigate={() => (sidebarOpen = false)} />
   {#if sidebarOpen}<button class="scrim" aria-label="Close menu" on:click={() => (sidebarOpen = false)}></button>{/if}
