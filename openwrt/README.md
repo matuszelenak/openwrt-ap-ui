@@ -1,3 +1,9 @@
+> **This fork (OpenWRT-AP-UI) is packaged from [`ap/Makefile`](ap/Makefile)** as a single
+> `openwrt-ap-ui` apk, built by `.github/workflows/package.yml`. It installs the shared `files/`,
+> the AP services in `files-ap/`, and the built UI. The rest of this page and `Makefile`,
+> `files-full/`, `files-mesh/` and `upstream/` describe upstream UnTangled's packages, kept for
+> reference and not built here.
+
 # Packaging UnTangled for OpenWRT
 
 UnTangled ships as a prebuilt static SPA served by `uhttpd`, talking to `ubus`/`rpcd`.

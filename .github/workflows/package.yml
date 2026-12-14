@@ -9,6 +9,9 @@ name: Package
 # Cut a release:
 #     git tag v0.2.0 && git push origin v0.2.0
 #
+# The SDK step takes about 15 minutes: it compiles the package's dependencies
+# before packing ours.
+#
 # The package is architecture-independent (PKGARCH:=all): the UI is static files
 # and the two services are ucode scripts, so one .apk fits every board.
 #
@@ -20,7 +23,10 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Documentation-only pushes do not need a build (tags always build).
+    paths-ignore: ['**.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 
 permissions:

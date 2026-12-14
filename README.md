@@ -136,6 +136,32 @@ are made up, and the scan results are sample data.</sub>
 
 ## Install
 
+### From a release
+
+On the access point (OpenWrt 25.12 or newer, any board):
+
+```sh
+wget -O /tmp/openwrt-ap-ui.apk https://github.com/matuszelenak/untangled/releases/latest/download/openwrt-ap-ui.apk
+apk update
+apk add --allow-untrusted /tmp/openwrt-ap-ui.apk
+```
+
+`apk` pulls in what the package depends on from the official OpenWrt feeds and starts its two
+services. `--allow-untrusted` is needed because the package is not signed with a key your device
+knows; the dependencies are still verified. Run the same three commands to upgrade.
+
+Then open `https://<ap-address>/untangled/` and sign in with the AP's root account. LuCI keeps
+working at `/`.
+
+If upstream's `untangled` package is installed, remove it first (`apk del untangled-full untangled`):
+both own `/www/untangled`.
+
+The package is built by [`.github/workflows/package.yml`](.github/workflows/package.yml) from
+[`openwrt/ap/Makefile`](openwrt/ap/Makefile). Every push to `main` produces a development build as a
+workflow artifact; a `v*` tag publishes a release.
+
+### From source
+
 You need Node.js on your computer and SSH access to the AP as root.
 
 ```sh
@@ -161,8 +187,14 @@ Without the two services the UI still works; the pages that need them say so.
 Then open `https://<ap-address>/untangled/` and sign in with the AP's root account. LuCI keeps
 working at `/`. To make this UI the default page, use **Administration**.
 
+Unlike the package, the script does not install dependencies other than `udhcpsnoop` and `lldpd`.
 The AP needs `uhttpd-mod-ubus`, `rpcd-mod-file`, `rpcd-mod-luci`, `rpcd-mod-iwinfo` and
-`rpcd-mod-rpcsys`. These are part of a standard image with LuCI. On top of what upstream allows, the
+`rpcd-mod-rpcsys`, which are part of a standard image with LuCI.
+
+### What gets installed
+
+Either way, the AP ends up with the UI in `/www/untangled`, the rpcd ACL, and the two services
+described above. On top of what upstream allows, the
 ACL grants the `apmon` and `clientnames` calls, `iwinfo freqlist`/`survey`, `hostapd.* del_client`,
 `rpc-sys packagelist`, reading and writing `/etc/dropbear/authorized_keys`, and running `traceroute`
 and `nslookup`.
