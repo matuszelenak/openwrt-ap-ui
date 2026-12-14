@@ -15,9 +15,10 @@ name: Package
 # The package is architecture-independent (PKGARCH:=all): the UI is static files
 # and the two services are ucode scripts, so one .apk fits every board.
 #
-# Signing: with no APK_KEY repository secret the SDK signs with a throwaway key,
-# so install with `apk add --allow-untrusted`. Its dependencies still come,
-# verified, from the official OpenWrt feeds.
+# Signing: the SDK signs the package with the APK_KEY repository secret (an EC
+# prime256v1 private key). Its public half is keys/openwrt-ap-ui.pem, which a
+# device puts in /etc/apk/keys/ to trust these packages. Without the secret the
+# SDK signs with a throwaway key and the install needs `--allow-untrusted`.
 
 on:
   push:
@@ -143,7 +144,7 @@ jobs:
           cp "$(ls out/openwrt-ap-ui-*.apk | head -n1)" out/openwrt-ap-ui.apk
           ls -l out
           [ "$HAVE_APK_KEY" = true ] \
-            || echo "::notice title=Unsigned build::no APK_KEY secret, so the package is signed with a throwaway key. Install it with: apk add --allow-untrusted"
+            || echo "::warning title=Unsigned build::no APK_KEY secret visible to this run (pull requests from forks never see it), so the package is signed with a throwaway key and needs: apk add --allow-untrusted"
 
       - name: Upload the package
         uses: actions/upload-artifact@v7
@@ -178,13 +179,14 @@ jobs:
             **Install or upgrade**, on the access point:
 
             ```sh
+            # once: trust the key this package is signed with
+            wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/${{ github.repository }}/main/keys/openwrt-ap-ui.pem
+
             wget -O /tmp/openwrt-ap-ui.apk https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/openwrt-ap-ui.apk
             apk update
-            apk add --allow-untrusted /tmp/openwrt-ap-ui.apk
+            apk add /tmp/openwrt-ap-ui.apk
             ```
 
-            `apk` installs what the package depends on from the official OpenWrt feeds (rpcd modules, ucode, udhcpsnoop, lldpd and so on) and starts the two services. Then open `https://<ap-address>/untangled/` and sign in as root.
-
-            `--allow-untrusted` is needed because this package is not signed with a key your device knows; the dependencies are still verified.
+            `apk` verifies the package, installs what it depends on from the official OpenWrt feeds (rpcd modules, ucode, udhcpsnoop, lldpd and so on) and starts the two services. Then open `https://<ap-address>/untangled/` and sign in as root.
 
             If the upstream `untangled` package is installed, remove it first: `apk del untangled-full untangled`.

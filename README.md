@@ -141,14 +141,17 @@ are made up, and the scan results are sample data.</sub>
 On the access point (OpenWrt 25.12 or newer, any board):
 
 ```sh
+# once: trust the key the packages are signed with
+wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/untangled/main/keys/openwrt-ap-ui.pem
+
+# install, or upgrade to the latest release
 wget -O /tmp/openwrt-ap-ui.apk https://github.com/matuszelenak/untangled/releases/latest/download/openwrt-ap-ui.apk
 apk update
-apk add --allow-untrusted /tmp/openwrt-ap-ui.apk
+apk add /tmp/openwrt-ap-ui.apk
 ```
 
-`apk` pulls in what the package depends on from the official OpenWrt feeds and starts its two
-services. `--allow-untrusted` is needed because the package is not signed with a key your device
-knows; the dependencies are still verified. Run the same three commands to upgrade.
+`apk` checks the package against that key, pulls in what it depends on from the official OpenWrt
+feeds, and starts its two services.
 
 Then open `https://<ap-address>/untangled/` and sign in with the AP's root account. LuCI keeps
 working at `/`.
