@@ -28,7 +28,8 @@
           "devices",
           "info",
           "scan",
-          "assoclist"
+          "assoclist",
+          "freqlist"
         ],
         "system": [
           "board",
@@ -133,6 +134,9 @@
           "join",
           "leave",
           "apply"
+        ],
+        "hostapd.*": [
+          "del_client"
         ]
       },
       "uci": [
@@ -328,7 +332,8 @@
         "iwinfo": [
           "devices",
           "info",
-          "assoclist"
+          "assoclist",
+          "freqlist"
         ],
         "system": [
           "board",

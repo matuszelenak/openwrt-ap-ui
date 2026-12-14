@@ -9,45 +9,25 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+// AP fork: an access point bridges VLANs and has no WAN, DHCP server or
+// firewall of its own, so the router screens are left out of the menu (and the
+// route table in Shell.svelte). Their code stays untouched to ease upstream merges.
 export const nav: NavGroup[] = [
   {
-    label: 'General',
+    label: 'Access Point',
     items: [
-      { id: 'map', label: 'Network Map', icon: 'i-map' },
-      { id: 'devices', label: 'Devices', icon: 'i-clients' },
-      { id: 'guest', label: 'Guest Network', icon: 'i-guest' },
-      { id: 'traffic', label: 'Traffic Monitor', icon: 'i-qos' },
-      { id: 'usage', label: 'Usage History', icon: 'i-qos' },
-      { id: 'parental', label: 'Parental Controls', icon: 'i-kids' },
-      { id: 'extend', label: 'Extend Wi-Fi', icon: 'i-ext' },
-      { id: 'aiprotect', label: 'Network Protection', icon: 'i-shield' }
-    ]
-  },
-  {
-    label: 'Advanced Settings',
-    items: [
-      { id: 'wireless', label: 'Wireless', icon: 'i-wifi' },
-      { id: 'wan', label: 'Internet (WAN)', icon: 'i-wan' },
-      { id: 'ddns', label: 'Dynamic DNS', icon: 'i-wan' },
-      { id: 'qos', label: 'QoS (Smart Queue)', icon: 'i-qos' },
-      { id: 'dualwan', label: 'Dual WAN', icon: 'i-wan' },
-      { id: 'upnp', label: 'UPnP', icon: 'i-port' },
-      { id: 'portfwd', label: 'Port Forwarding', icon: 'i-port' },
-      { id: 'vpn', label: 'VPN', icon: 'i-vpn' },
-      { id: 'tailscale', label: 'Tailscale', icon: 'i-vpn' },
-      { id: 'lan', label: 'LAN', icon: 'i-lan' },
-      { id: 'ipv6', label: 'IPv6', icon: 'i-ipv6' },
-      { id: 'firewall', label: 'Firewall', icon: 'i-fire' },
-      { id: 'dmz', label: 'DMZ', icon: 'i-port' },
-      { id: 'admin', label: 'Administration', icon: 'i-admin' },
-      { id: 'log', label: 'System Log', icon: 'i-log' }
+      { id: 'overview', label: 'Overview', icon: 'i-map' },
+      { id: 'ssids', label: 'SSIDs', icon: 'i-wifi' },
+      { id: 'clients', label: 'Clients', icon: 'i-clients' },
+      { id: 'radios', label: 'Radios', icon: 'i-wan' }
     ]
   },
   {
     label: 'System',
     items: [
-      { id: 'doctor', label: 'Network Doctor', icon: 'i-shield' },
-      { id: 'usb', label: 'USB Storage', icon: 'i-pkg' },
+      { id: 'mgmt', label: 'Management IP', icon: 'i-lan' },
+      { id: 'admin', label: 'Administration', icon: 'i-admin' },
+      { id: 'log', label: 'System Log', icon: 'i-log' },
       { id: 'firmware', label: 'Firmware', icon: 'i-power' },
       { id: 'software', label: 'Software', icon: 'i-pkg' }
     ]

@@ -33,7 +33,7 @@
 
   <div class="nav-foot">
     <div class="ver">UnTangled {version}-beta</div>
-    <div>by <a href="mailto:me@krishnendu.com">Krish Paul</a></div>
-    <a class="gh" href="https://github.com/bidhata/untangled" target="_blank" rel="noopener"><svg><use href="#i-github" /></svg> GitHub</a>
+    <div>by <a href="mailto:me@krishnendu.com">Krish Paul</a> · AP fork</div>
+    <a class="gh" href="https://github.com/matuszelenak/untangled/tree/ap-mode" target="_blank" rel="noopener"><svg><use href="#i-github" /></svg> GitHub</a>
   </div>
 </nav>

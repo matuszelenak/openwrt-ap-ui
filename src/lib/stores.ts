@@ -28,7 +28,7 @@ export const session = writable<SessionState>({ username: null });
 
 // ---- Hash routing (#screen-id) ---------------------------------------------
 function currentHash(): string {
-  return location.hash.replace(/^#/, '') || 'map';
+  return location.hash.replace(/^#/, '') || 'overview';
 }
 export const route = writable<string>(currentHash());
 window.addEventListener('hashchange', () => route.set(currentHash()));
@@ -39,3 +39,8 @@ export function go(id: string) {
 
 // ---- Command palette -------------------------------------------------------
 export const paletteOpen = writable(false);
+
+// ---- Management-address handoff (AP fork) ----------------------------------
+// Set by main.ts when this page was opened at a new management address; the
+// shell then shows the keep/revert countdown for the rest of the rollback window.
+export const pendingHandoff = writable<{ deadline: number; oldHost: string } | null>(null);

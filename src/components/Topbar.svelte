@@ -38,12 +38,12 @@
 
 <header class="topbar">
   <button class="hamburger" on:click={onMenu} aria-label="Open menu"><Icon name="i-menu" size={20} /></button>
-  <div class="model">{model || 'Router'} <small>{[firmware, `UnTangled ${version}`].filter(Boolean).join(' · ')}</small></div>
+  <div class="model">{model || 'Access point'} <small>{[firmware, `UnTangled ${version}`].filter(Boolean).join(' · ')}</small></div>
   <div class="top-spacer"></div>
   <button class="tbtn" id="cmdBtn" on:click={() => paletteOpen.set(true)} aria-label="Search">
     <Icon name="i-search" /><span class="lbltxt">Search</span><kbd class="kbd">⌘K</kbd>
   </button>
-  <span class="pill"><span class="dot" class:down={wanUp === false}></span> {wanUp === null ? 'Checking…' : wanUp ? 'Internet online' : 'Internet offline'}</span>
+  <span class="pill"><span class="dot" class:down={wanUp === false}></span> {wanUp === null ? 'Checking…' : wanUp ? 'Uplink online' : 'Uplink offline'}</span>
   <button class="tbtn icbtn" on:click={toggleTheme} aria-label="Toggle theme">
     <Icon name={$theme === 'dark' ? 'i-sun' : 'i-moon'} />
   </button>

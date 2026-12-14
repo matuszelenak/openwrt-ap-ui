@@ -1,3 +1,21 @@
+> **AP fork (`ap-mode` branch).** This fork turns UnTangled into an interface for an OpenWrt
+> *access point*: a device that bridges several VLANs/SSIDs to a router and has no WAN, DHCP
+> server or firewall of its own. Router screens are hidden. Instead it has:
+>
+> - **Overview**: radios, uplink port, management address, SSIDs and client counts.
+> - **SSIDs**: every SSID on every band, grouped by name + network. Add/edit/delete, with bands,
+>   VLAN, security, PMF, hidden and isolation settings.
+> - **Clients**: live stations per SSID (signal, PHY rates and width, connected time, traffic),
+>   with a disconnect button.
+> - **Radios**: channel/width/country/TX power. The options come from what the driver reports, and
+>   the page flags a configured width the hardware cannot do.
+> - **Management IP**: static or DHCP. Changing the address you are on carries your session to the
+>   new address, where you confirm before the AP's rollback timer fires.
+>
+> Every change goes through rpcd's apply-with-rollback. Deploy with `scripts/deploy-ap.sh <ssh-host>`.
+> The fork's ACL adds `iwinfo freqlist` and `hostapd.* del_client`. Upstream:
+> [bidhata/untangled](https://github.com/bidhata/untangled) (GPL-2.0-or-later, like this fork).
+
 <div align="center">
 
 <a href="https://bidhata.github.io/untangled/"><picture><source media="(prefers-color-scheme: dark)" srcset="site/logo-dark.svg"><img src="site/logo.svg" alt="UnTangled" width="420"></picture></a>
