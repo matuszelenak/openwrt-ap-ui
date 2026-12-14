@@ -412,12 +412,14 @@ input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 
 /* 3. Scroll-edge fade — a short mask where scrolling content meets the
    topbar, instead of relying only on the 1px border. */
 .main::before{
-  content:"";position:sticky;top:0;display:block;height:14px;margin:-24px -28px 10px;
+  /* top = -padding-top: sticky offsets count from the padded edge, so top:0
+     parked the fade 24px down, over the breadcrumb (AP fork fix) */
+  content:"";position:sticky;top:-24px;display:block;height:14px;margin:-24px -28px 10px;
   background:linear-gradient(var(--bg), transparent);
   pointer-events:none;z-index:5;
 }
 @media (max-width:820px){
-  .main::before{margin:-16px -14px 8px} /* match the mobile .main padding */
+  .main::before{margin:-16px -14px 8px;top:-16px} /* match the mobile .main padding */
 }
 
 /* 4. Typography — tighten large display text (negative tracking as it
