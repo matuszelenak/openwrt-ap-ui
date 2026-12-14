@@ -17,7 +17,7 @@
 {/if}
 
 <style>
-  .dlg { width: min(440px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.4); }
+  .dlg { width: min(440px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: var(--shadow-float); }
   .dlg h3 { margin: 0 0 8px; font-size: 17px; }
   .dlg p { margin: 0 0 14px; color: var(--ink-dim); font-size: 13.5px; line-height: 1.55; }
   .cd { font-size: 13px; color: var(--warn); font-weight: 600; margin-bottom: 18px; font-variant-numeric: tabular-nums; }
