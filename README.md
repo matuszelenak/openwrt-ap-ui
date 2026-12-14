@@ -141,8 +141,8 @@ On the access point (OpenWrt 25.12 or newer, any board):
 
 ```sh
 # once: the key the feed is signed with, and the feed itself
-wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/openwrt-ap-ui/main/keys/openwrt-ap-ui.pem
-echo 'https://github.com/matuszelenak/openwrt-ap-ui/releases/latest/download/packages.adb' > /etc/apk/repositories.d/openwrt-ap-ui.list
+wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/openwrt-ap-ui/feed/openwrt-ap-ui.pem
+echo 'https://raw.githubusercontent.com/matuszelenak/openwrt-ap-ui/feed/packages.adb' > /etc/apk/repositories.d/openwrt-ap-ui.list
 
 apk update
 apk add openwrt-ap-ui
@@ -164,7 +164,9 @@ dependencies still are.
 
 The package is built by [`.github/workflows/package.yml`](.github/workflows/package.yml) from
 [`openwrt/ap/Makefile`](openwrt/ap/Makefile). Every push to `main` produces a development build as a
-workflow artifact; a `v*` tag publishes a release, whose assets are the feed.
+workflow artifact; a `v*` tag publishes a GitHub Release and puts the feed on the `feed` branch. The
+feed is not served from the release itself: OpenWrt's downloader cannot read github.com's very long
+response headers and times out there.
 
 ### From source
 

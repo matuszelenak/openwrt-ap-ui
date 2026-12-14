@@ -5,7 +5,7 @@
 trusts the feed:
 
 ```sh
-wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/openwrt-ap-ui/main/keys/openwrt-ap-ui.pem
+wget -O /etc/apk/keys/openwrt-ap-ui.pem https://raw.githubusercontent.com/matuszelenak/openwrt-ap-ui/feed/openwrt-ap-ui.pem
 ```
 
 OpenWrt 25.12 signs only the feed index, never a single `.apk` file, so a package installed from a
