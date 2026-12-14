@@ -6,6 +6,7 @@
   import Overview from '../screens/Overview.svelte';
   import Ssids from '../screens/Ssids.svelte';
   import Clients from '../screens/Clients.svelte';
+  import Channels from '../screens/Channels.svelte';
   import Radios from '../screens/Radios.svelte';
   import Management from '../screens/Management.svelte';
   import SystemLog from '../screens/SystemLog.svelte';
@@ -33,6 +34,7 @@
     ssids: Ssids,
     clients: Clients,
     radios: Radios,
+    channels: Channels,
     mgmt: Management,
     log: SystemLog,
     firmware: Firmware,

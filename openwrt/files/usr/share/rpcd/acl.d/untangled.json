@@ -29,7 +29,8 @@
           "info",
           "scan",
           "assoclist",
-          "freqlist"
+          "freqlist",
+          "survey"
         ],
         "system": [
           "board",
@@ -336,7 +337,8 @@
           "devices",
           "info",
           "assoclist",
-          "freqlist"
+          "freqlist",
+          "survey"
         ],
         "system": [
           "board",

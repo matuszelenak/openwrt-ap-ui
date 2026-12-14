@@ -4,20 +4,26 @@
 >
 > - **Overview**: radios, uplink port, management address, SSIDs and client counts.
 > - **SSIDs**: every SSID on every band, grouped by name + network. Add/edit/delete, with bands,
->   VLAN, security, PMF, hidden and isolation settings.
+>   VLAN, security, PMF, hidden and isolation settings; multicast-to-unicast and proxy ARP; a MAC
+>   allow/block list; and, on WPA2, extra passwords that each lead to a different VLAN
+>   (`wifi-station` + `wifi-vlan`, i.e. hostapd's per-key `vlanid`).
 > - **Clients**: live stations per SSID (signal, PHY rates and width, connected time, traffic),
->   with a disconnect button and click-to-rename. Names you give are kept in `/etc/config/untangled`
+>   with disconnect and block buttons and click-to-rename. Names you give are kept in `/etc/config/untangled`
 >   (`config alias`). Without one, the page shows the hostname the device announced over DHCP,
 >   learned on the AP like UniFi does: `udhcpsnoop` mirrors DHCP off the uplink and the small
 >   `clientnames` ucode service (`openwrt/files-ap`) decodes it into a ubus table (hostname, IP,
 >   vendor class).
 > - **Radios**: channel/width/country/TX power. The options come from what the driver reports, and
->   the page flags a configured width the hardware cannot do.
+>   the page flags a configured width the hardware cannot do. Also the minimum data rate
+>   (`cell_density`) and 802.11b rates.
+> - **Channels**: live air-busy % on the channel in use (survey deltas) and, on demand, a scan:
+>   busy % per channel, neighbouring networks and a 1/6/11 suggestion on 2.4 GHz.
 > - **Management IP**: static or DHCP. Changing the address you are on carries your session to the
->   new address, where you confirm before the AP's rollback timer fires.
+>   new address, where you confirm before the AP's rollback timer fires. IGMP/MLD snooping and
+>   querier on the bridge.
 >
 > Every change goes through rpcd's apply-with-rollback. Deploy with `scripts/deploy-ap.sh <ssh-host>`.
-> The fork's ACL adds `iwinfo freqlist`, `hostapd.* del_client` and `clientnames dump`. Upstream:
+> The fork's ACL adds `iwinfo freqlist`/`survey`, `hostapd.* del_client` and `clientnames dump`. Upstream:
 > [bidhata/untangled](https://github.com/bidhata/untangled) (GPL-2.0-or-later, like this fork).
 
 <div align="center">

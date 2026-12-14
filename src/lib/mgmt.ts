@@ -132,3 +132,24 @@ export function consumeHandoff(setSession: (sid: string) => void): Handoff | nul
   setSession(m[1]);
   return { deadline: +m[2], oldHost: decodeURIComponent(m[3]) };
 }
+
+// ---------------------------------------------------------------------------
+// Bridge multicast (IGMP/MLD snooping)
+// ---------------------------------------------------------------------------
+
+export interface BridgeCfg { section: string; name: string; igmpSnooping: boolean; querier: boolean; }
+
+/** Bridge devices (`config device` with type bridge) and their snooping options. */
+export async function loadBridges(): Promise<BridgeCfg[]> {
+  const net = ((await uciGet('network')) as any)?.values ?? {};
+  const on = (v: unknown) => v === '1' || v === 1 || v === true;
+  return Object.entries<any>(net)
+    .filter(([, s]) => s?.['.type'] === 'device' && String(s.type) === 'bridge')
+    .map(([section, s]) => ({ section, name: String(s.name ?? section), igmpSnooping: on(s.igmp_snooping), querier: on(s.multicast_querier) }));
+}
+
+/** Stage + apply with rollback; the caller runs the keep/revert dialog. */
+export async function saveBridge(b: BridgeCfg): Promise<void> {
+  await uciSet('network', b.section, { igmp_snooping: b.igmpSnooping ? '1' : '0', multicast_querier: b.querier ? '1' : '0' });
+  await uciApplyRollback(120);
+}

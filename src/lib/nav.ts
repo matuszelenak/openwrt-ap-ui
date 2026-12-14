@@ -19,7 +19,8 @@ export const nav: NavGroup[] = [
       { id: 'overview', label: 'Overview', icon: 'i-map' },
       { id: 'ssids', label: 'SSIDs', icon: 'i-wifi' },
       { id: 'clients', label: 'Clients', icon: 'i-clients' },
-      { id: 'radios', label: 'Radios', icon: 'i-wan' }
+      { id: 'radios', label: 'Radios', icon: 'i-wan' },
+      { id: 'channels', label: 'Channels', icon: 'i-qos' }
     ]
   },
   {

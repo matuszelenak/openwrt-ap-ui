@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import {
-    loadAp, loadClients, disconnectClient, setAlias, fmtRate, fmtDuration, fmtBytes, signalBars, BAND_CLASS,
+    loadAp, loadClients, disconnectClient, setAlias, blockOnSsid, ssidOfIfname, fmtRate, fmtDuration, fmtBytes, signalBars, BAND_CLASS,
     type ApSnapshot, type ApClient
   } from '../lib/ap';
   import { toast } from '../lib/toast';
+  import { startRollbackConfirm } from '../lib/confirm';
 
   let snap: ApSnapshot | null = null;
   let clients: ApClient[] = [];
@@ -49,6 +50,25 @@
     else if (e.key === 'Escape') editing = '';
   }
   function focusEl(el: HTMLInputElement) { el.focus(); el.select(); }
+
+  async function block(c: ApClient) {
+    if (!snap) return;
+    const g = ssidOfIfname(snap, c.ifname);
+    if (!g) { toast('Could not find the SSID for this device.'); return; }
+    const who = c.name || c.mac;
+    const how = g.macfilter === 'allow' ? `take ${who} off the allow list of “${g.ssid}”` : `add ${who} to the block list of “${g.ssid}”`;
+    if (!confirm(`Block ${who}? This will ${how} (both bands) and disconnect it. Unblock it on the SSIDs page.`)) return;
+    busy = c.mac;
+    try {
+      await blockOnSsid(g, c.mac);
+      await disconnectClient(c.ifname, c.mac).catch(() => {});
+      snap = null;
+      startRollbackConfirm(`Blocking ${who}`, { onKeep: refresh, onRevert: () => { snap = null; refresh(); } });
+      await refresh();
+    } catch (e) {
+      toast(`Could not block: ${(e as Error).message}`);
+    } finally { busy = ''; }
+  }
 
   async function kick(c: ApClient) {
     if (!confirm(`Disconnect ${c.name || c.mac} from “${c.ssid}”? It may reconnect right away.`)) return;
@@ -129,7 +149,10 @@
                   <td class="c-phy"><div>{c.txMhz ? `${c.txMhz} MHz` : '—'}</div><div class="sub2">{c.txDesc}</div></td>
                   <td class="c-conn mono">{fmtDuration(c.connectedSec)}</td>
                   <td class="c-traf mono"><div>↓ {fmtBytes(c.txBytes)}</div><div class="sub2">↑ {fmtBytes(c.rxBytes)}</div></td>
-                  <td class="c-act"><button class="btn sm" on:click={() => kick(c)} disabled={busy === c.mac}>Disconnect</button></td>
+                  <td class="c-act">
+                    <button class="btn sm" on:click={() => kick(c)} disabled={busy === c.mac} title="Disconnect; it may reconnect right away">Disconnect</button>
+                    <button class="btn sm ghost blk" on:click={() => block(c)} disabled={busy === c.mac} title="Keep this device off this SSID">Block</button>
+                  </td>
                 </tr>
               {/each}
             </tbody>
@@ -163,7 +186,8 @@
   .c-phy  { width: 150px; }
   .c-conn { width: 100px; }
   .c-traf { width: 112px; }
-  .c-act  { width: 128px; text-align: right; text-overflow: clip !important; }
+  .c-act  { width: 184px; text-align: right; text-overflow: clip !important; }
+  .blk { margin-left: 4px; color: var(--crit); }
   @container (max-width: 1000px) { .c-phy { display: none; } }
   @container (max-width: 820px)  { .c-conn { display: none; } }
   @container (max-width: 700px)  { .c-traf { display: none; } }

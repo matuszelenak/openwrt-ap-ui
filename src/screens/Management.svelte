@@ -3,6 +3,7 @@
   import Help from '../components/Help.svelte';
   import {
     loadMgmtIfaces, mgmtProblem, applyMgmt, addressAnswers, handoffUrl, ROLLBACK_SECONDS,
+    loadBridges, saveBridge, type BridgeCfg,
     type MgmtIface, type MgmtCfg
   } from '../lib/mgmt';
   import { toast } from '../lib/toast';
@@ -32,7 +33,26 @@
     cfg = ifaces[i] ? { ...ifaces[i].cfg } : null;
     orig = JSON.stringify(cfg);
   }
-  onMount(load);
+  // ---- bridge multicast
+  let bridges: BridgeCfg[] = [];
+  let bridgeOrig = '';
+  let bridgeBusy = false;
+  async function loadBridge() {
+    try { bridges = await loadBridges(); bridgeOrig = JSON.stringify(bridges); } catch { bridges = []; }
+  }
+  $: bridgeDirty = JSON.stringify(bridges) !== bridgeOrig;
+  async function applyBridge() {
+    bridgeBusy = true;
+    try {
+      for (const b of bridges) await saveBridge(b);
+      startRollbackConfirm('Bridge multicast settings', { onKeep: loadBridge, onRevert: loadBridge });
+    } catch (e) {
+      toast(`Could not apply: ${(e as Error).message}`);
+      await loadBridge();
+    } finally { bridgeBusy = false; }
+  }
+
+  onMount(() => { load(); loadBridge(); });
   onDestroy(() => clearInterval(moveTimer));
 
   $: cur = ifaces[sel];
@@ -146,6 +166,31 @@
       </div>
     </div>
   </div>
+
+  {#each bridges as b, i (b.section)}
+    <div class="panel" style="max-width:720px;margin-top:18px">
+      <div class="panel-h"><h2>Multicast on <span class="mono">{b.name}</span></h2><span class="sub">all VLANs on this bridge</span></div>
+      <div class="panel-b">
+        <div class="form-row">
+          <div class="lbl">IGMP/MLD snooping<Help text="The bridge learns which ports (SSIDs, uplink) have listeners for each multicast group and stops flooding the others. Helps with IPTV or heavy multicast; does nothing for occasional mDNS/SSDP." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={bridges[i].igmpSnooping} /><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        <div class="form-row">
+          <div class="lbl">Send queries (querier)<Help text="Snooping only keeps working if something on the network periodically asks who is listening (an IGMP querier) — usually the router or a managed switch. If nothing does, enable this so the AP asks; otherwise group memberships time out." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={bridges[i].querier} disabled={!bridges[i].igmpSnooping} /><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        {#if b.igmpSnooping}
+          <div class="caution" style="margin-top:12px">If casting (Chromecast, AirPlay) or device discovery stops working a few minutes after enabling this — not
+            straight away — there is no working querier on that VLAN: enable “Send queries” or turn snooping off. The AP has no address on
+            the bridged VLANs, so its own queries carry a 0.0.0.0 source, which some devices ignore.</div>
+        {/if}
+        <div class="form-actions">
+          <button class="btn" type="button" on:click={loadBridge} disabled={!bridgeDirty || bridgeBusy}>Revert</button>
+          <button class="btn primary" type="button" on:click={applyBridge} disabled={!bridgeDirty || bridgeBusy}>{bridgeBusy ? 'Applying…' : 'Apply'}</button>
+        </div>
+      </div>
+    </div>
+  {/each}
 
   <details class="adv" style="max-width:720px"><summary>How changing the address works</summary><div class="advb hint">
     The change is applied with a {ROLLBACK_SECONDS / 60}-minute rollback timer. If it changes the address you are using, this page sends you to the new address

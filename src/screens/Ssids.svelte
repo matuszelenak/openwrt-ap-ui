@@ -2,8 +2,8 @@
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
   import {
-    loadAp, saveSsid, deleteSsid, ssidProblem, encOptions, PMF_OPTIONS, BAND_CLASS,
-    type ApSnapshot, type Ssid
+    loadAp, saveSsid, deleteSsid, ssidProblem, encOptions, PMF_OPTIONS, BAND_CLASS, loadAliases, extraKeysAllowed, MAC_RE,
+    type ApSnapshot, type Ssid, type Alias
   } from '../lib/ap';
   import { pwStrength } from '../lib/wireless';
   import { toast } from '../lib/toast';
@@ -19,15 +19,45 @@
   let orig: Ssid | null = null;   // null while adding a new SSID
   let showKey = false;
 
+  let aliases = new Map<string, Alias>();
+  let newMac = '';
+
   async function load() {
     loading = true;
+    loadAliases().then((a) => (aliases = a)).catch(() => {});
     try { snap = await loadAp(); error = ''; }
     catch { error = 'Could not read the wireless configuration.'; }
     finally { loading = false; }
   }
   onMount(load);
 
-  const clone = (s: Ssid): Ssid => ({ ...s, radios: [...s.radios], members: s.members.map((m) => ({ ...m })) });
+  const clone = (s: Ssid): Ssid => ({
+    ...s, radios: [...s.radios], members: s.members.map((m) => ({ ...m })), maclist: [...s.maclist],
+    extraKeys: s.extraKeys.map((k) => ({ ...k, macs: [...k.macs] }))
+  });
+
+  // ---- access control list
+  const normMac = (v: string) => v.trim().toLowerCase().replace(/-/g, ':');
+  const macLabel = (m: string) => aliases.get(m)?.name ?? '';
+  function addMac() {
+    if (!edit) return;
+    const m = normMac(newMac);
+    if (!MAC_RE.test(m)) { toast('Enter a MAC address like aa:bb:cc:dd:ee:ff'); return; }
+    if (!edit.maclist.includes(m)) edit.maclist = [...edit.maclist, m];
+    newMac = '';
+  }
+  function dropMac(m: string) { if (edit) edit.maclist = edit.maclist.filter((x) => x !== m); }
+
+  // ---- extra passwords
+  function addExtraKey() {
+    if (!edit) return;
+    edit.extraKeys = [...edit.extraKeys, { key: genKey(), network: '', macs: [] }];
+  }
+  function dropExtraKey(i: number) { if (edit) edit.extraKeys = edit.extraKeys.filter((_, j) => j !== i); }
+  function setKeyMacs(i: number, v: string) {
+    if (!edit) return;
+    edit.extraKeys[i].macs = v.split(/[\s,]+/).map(normMac).filter(Boolean);
+  }
 
   function startEdit(s: Ssid) { orig = s; edit = clone(s); showKey = false; }
   function startAdd() {
@@ -37,7 +67,8 @@
     edit = {
       key: '', ssid: '', network: net?.id ?? '', encryption: 'sae', psk: genKey(), pmf: '',
       hidden: false, isolate: false, enabled: true,
-      radios: snap.radios.filter((r) => !r.disabled).map((r) => r.id), members: [], mixed: false
+      radios: snap.radios.filter((r) => !r.disabled).map((r) => r.id), members: [], mixed: false,
+      macfilter: '', maclist: [], mcastToUnicast: false, proxyArp: false, extraKeys: []
     };
     showKey = true;
   }
@@ -78,7 +109,7 @@
     busy = true;
     try {
       const label = `Deleting “${orig.ssid}”`;
-      await deleteSsid(orig);
+      await deleteSsid(orig, snap!);
       edit = null; orig = null;
       startRollbackConfirm(label, { onKeep: load, onRevert: load });
     } catch (e) {
@@ -174,6 +205,68 @@
         <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={edit.isolate} /><span class="track"></span><span class="knob"></span></label></div>
       </div>
 
+      <h3 class="sect">Multicast</h3>
+      <div class="form-row">
+        <div class="lbl">Multicast to unicast<Help text="Sends multicast/broadcast frames (mDNS, SSDP, ARP…) to each device individually at its own speed instead of once at the slowest basic rate. Usually better airtime and more reliable casting/discovery with a handful of devices; worse with very many." /></div>
+        <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={edit.mcastToUnicast} /><span class="track"></span><span class="knob"></span></label></div>
+      </div>
+      <div class="form-row">
+        <div class="lbl">Proxy ARP<Help text="The AP answers ARP (and IPv6 neighbour) requests for its connected devices itself, so those broadcasts never go out over the air. Saves airtime and lets phones sleep longer." /></div>
+        <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={edit.proxyArp} /><span class="track"></span><span class="knob"></span></label></div>
+      </div>
+
+      <h3 class="sect">Access control</h3>
+      <div class="form-row">
+        <div class="lbl">MAC filter<Help text="Allow only listed devices, or keep listed devices out. Phones with a private (randomized) MAC use a different address per network, so list the address they use on this SSID (shown on the Clients page)." /></div>
+        <div class="ctl">
+          <select bind:value={edit.macfilter}>
+            <option value="">Off</option>
+            <option value="deny">Block listed devices</option>
+            <option value="allow">Allow only listed devices</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="lbl">Devices<small>{edit.macfilter === 'allow' ? 'Allowed' : edit.macfilter === 'deny' ? 'Blocked' : 'Kept for later; not used while the filter is off'}</small></div>
+        <div class="ctl col">
+          {#each edit.maclist as m (m)}
+            <div class="macrow"><span class="mono">{m}</span>{#if macLabel(m)}<span class="hint">{macLabel(m)}</span>{/if}
+              <button class="btn sm ghost" type="button" on:click={() => dropMac(m)} aria-label="Remove {m}">Remove</button></div>
+          {/each}
+          <div class="macadd">
+            <input type="text" bind:value={newMac} placeholder="aa:bb:cc:dd:ee:ff" spellcheck="false"
+              on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addMac(); } }} />
+            <button class="btn sm" type="button" on:click={addMac}>Add</button>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="sect">Extra passwords</h3>
+      {#if !extraKeysAllowed(edit.encryption)}
+        <p class="hint sectnote">One SSID can have several passwords, each putting devices on a different network (VLAN). This needs
+          <b>WPA2-Personal</b>: WPA3 cannot tell which of several passwords a device is using, and in WPA2/WPA3 mode the extra
+          passwords could stop WPA3 devices from joining with the main one.
+          {#if edit.extraKeys.length}<span class="warn">This SSID has {edit.extraKeys.length} extra password(s); switch security to WPA2-Personal or remove them to save.</span>{/if}</p>
+      {/if}
+      {#if extraKeysAllowed(edit.encryption) || edit.extraKeys.length}
+        {#each edit.extraKeys as k, i}
+          <div class="xkey">
+            <input type="text" bind:value={k.key} spellcheck="false" aria-label="Password {i + 1}" />
+            <select bind:value={k.network} aria-label="Network for password {i + 1}">
+              <option value="">{edit.network} (same as main)</option>
+              {#each snap.networks.filter((n) => n.id !== edit?.network) as n}<option value={n.id}>{n.label}</option>{/each}
+            </select>
+            <input type="text" value={k.macs.join(', ')} on:change={(e) => setKeyMacs(i, e.currentTarget.value)}
+              placeholder="any device, or MACs" spellcheck="false" aria-label="Devices for password {i + 1}" />
+            <button class="btn sm ghost" type="button" on:click={() => dropExtraKey(i)}>Remove</button>
+          </div>
+        {/each}
+        {#if extraKeysAllowed(edit.encryption)}
+          <div class="xadd"><button class="btn sm" type="button" on:click={addExtraKey}>+ Add password</button>
+            <span class="hint">The main password above keeps its network; each extra one can lead somewhere else.</span></div>
+        {/if}
+      {/if}
+
       <div class="form-actions">
         {#if orig}<button class="btn ghost danger" type="button" on:click={remove} disabled={busy}>Delete SSID</button>{/if}
         <div style="flex:1"></div>
@@ -197,6 +290,9 @@
           {#if s.hidden}<span class="statechip st-sched">hidden</span>{/if}
           {#if s.isolate}<span class="statechip st-sched">isolated</span>{/if}
           {#if s.mixed}<span class="statechip st-sched">bands differ</span>{/if}
+          {#if s.macfilter === 'deny'}<span class="statechip st-paused" title="Blocked devices">{s.maclist.length} blocked</span>{/if}
+          {#if s.macfilter === 'allow'}<span class="statechip st-sched" title="Only listed devices may join">allow list · {s.maclist.length}</span>{/if}
+          {#if s.extraKeys.length}<span class="statechip st-ok" title="Extra passwords">+{s.extraKeys.length} password{s.extraKeys.length === 1 ? '' : 's'}</span>{/if}
         </div>
         <div class="kv"><span class="l">Network</span><span class="r">{s.network}{n?.vlan != null ? ` · VLAN ${n.vlan}` : ''}</span></div>
         <div class="kv"><span class="l">Security</span><span class="r">{encLabel(s.encryption)}{s.pmf ? ` · PMF ${PMF_OPTIONS.find((o) => o.v === s.pmf)?.label.toLowerCase()}` : ''}</span></div>
@@ -224,6 +320,17 @@
   /* one control width for the whole form */
   .ctl > input[type=text], .ctl > input[type=password], .ctl > select { width: 280px; max-width: 100%; box-sizing: border-box; }
 
+  .sect { margin: 26px 0 2px; font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .sectnote { margin: 8px 0 4px; max-width: 640px; line-height: 1.5; }
+  .sectnote .warn { display: block; margin-top: 6px; color: var(--crit); }
+  .ctl.col { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .macrow { display: flex; align-items: center; gap: 10px; }
+  .macrow .mono { font-size: 13px; }
+  .macadd { display: flex; gap: 8px; align-items: center; }
+  .macadd input { width: 200px; }
+  .xkey { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(170px, 1.2fr) minmax(160px, 1.2fr) auto; gap: 8px; align-items: center; margin: 10px 0; }
+  .xkey input, .xkey select { width: 100%; box-sizing: border-box; }
+  .xadd { display: flex; gap: 12px; align-items: center; margin: 10px 0 4px; }
   .chk { display: inline-flex; align-items: center; gap: 7px; margin-right: 16px; cursor: pointer; }
   .dim { opacity: .45; }
   .danger { color: var(--crit); }

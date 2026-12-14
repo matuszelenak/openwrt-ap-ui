@@ -34,7 +34,7 @@
   onMount(load);
 
   $: r = radios[sel];
-  const editable = (x: Radio) => JSON.stringify([x.disabled, x.channel, x.htmode, x.country, x.txpower]);
+  const editable = (x: Radio) => JSON.stringify([x.disabled, x.channel, x.htmode, x.country, x.txpower, x.cellDensity, x.legacyRates]);
   $: dirty = r && originals[sel] ? editable(r) !== editable(originals[sel]) : false;
 
   async function apply() {
@@ -101,10 +101,28 @@
         <div class="ctl"><input type="text" maxlength="2" bind:value={radios[sel].country} placeholder="SK" style="text-transform:uppercase" /></div>
       </div>
 
-      <div class="form-row" style="border:0">
+      <div class="form-row">
         <div class="lbl">TX power<Help text="In dBm. Leave empty for the maximum the regulatory domain allows. Lowering it can help when several APs overlap." /></div>
         <div class="ctl"><input type="text" bind:value={radios[sel].txpower} placeholder="max" /><span class="hint">dBm{r.liveTxpower != null ? ` · now ${r.liveTxpower} dBm` : ''}</span></div>
       </div>
+
+      <div class="form-row">
+        <div class="lbl">Minimum data rate<Help text="Cell density: stops advertising the slowest rates, so beacons and broadcasts go out faster and distant devices move to a closer AP (or a better band) sooner. Normal is safe for almost everything; High/Very high can strand far-away or very old devices." /></div>
+        <div class="ctl">
+          <select bind:value={radios[sel].cellDensity}>
+            <option value="0">Off (all rates)</option>
+            <option value="1">Normal (from 6 Mbit/s)</option>
+            <option value="2">High (from 12 Mbit/s)</option>
+            <option value="3">Very high (from 24 Mbit/s)</option>
+          </select>
+        </div>
+      </div>
+      {#if r.band === '24'}
+        <div class="form-row">
+          <div class="lbl">802.11b rates<Help text="The 1–11 Mbit/s rates of 1999-era 802.11b. Leaving them off saves a lot of 2.4 GHz airtime; only turn them on for genuinely ancient devices." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].legacyRates} /><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+      {/if}
 
       <div class="form-actions">
         <button class="btn" type="button" on:click={revert} disabled={!dirty || busy}>Revert</button>

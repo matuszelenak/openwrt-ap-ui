@@ -43,6 +43,8 @@ export interface Radio {
   htmode: string;
   country: string;
   txpower: string;         // '' = driver default/max
+  cellDensity: '0' | '1' | '2' | '3'; // drop low basic rates (0 = off)
+  legacyRates: boolean;    // allow 802.11b rates
   // runtime (from luci-rpc getWirelessDevices)
   up: boolean;
   hardware: string;        // chip name, e.g. "MediaTek MT7915E"
@@ -82,7 +84,25 @@ export interface Ssid {
   radios: string[];        // radio ids this SSID is broadcast on
   members: SsidMember[];
   mixed: boolean;          // members disagree on a setting (saving unifies them)
+  macfilter: '' | 'allow' | 'deny';
+  maclist: string[];       // lower-case MACs for macfilter
+  mcastToUnicast: boolean; // multicast_to_unicast
+  proxyArp: boolean;       // proxy_arp
+  extraKeys: ExtraKey[];   // more passwords, each leading to its own network
 }
+
+/** One extra password on an SSID (a wifi-station section). Devices that join
+ *  with it land on `network` instead of the SSID's own network. */
+export interface ExtraKey {
+  key: string;
+  network: string;         // target network id ('' = the SSID's own network)
+  macs: string[];          // only these devices may use it ([] = any device)
+}
+
+/** Extra passwords work only when hostapd can try each PSK in turn: WPA2.
+ *  With SAE in the mix, OpenWrt also writes them as wildcard SAE passwords,
+ *  which can shadow the main password for WPA3 devices. */
+export const extraKeysAllowed = (enc: string) => enc === 'psk2' || enc.startsWith('psk2+') || enc === 'psk-mixed' || enc.startsWith('psk-mixed+');
 
 export interface OtherIface { section: string; device: string; mode: string; ssid: string; network: string; }
 
@@ -92,6 +112,8 @@ export interface ApSnapshot {
   others: OtherIface[];    // non-AP interfaces (client/mesh), shown read-only
   networks: NetOption[];
   sections: Set<string>;   // every wireless section name (for unique naming)
+  stationSections: { section: string; ifaces: string[] }[];
+  vlanSections: { section: string; ifaces: string[] }[];
 }
 
 function networkOptions(net: Record<string, any>): NetOption[] {
@@ -153,6 +175,8 @@ export async function loadAp(): Promise<ApSnapshot> {
         htmode: str(s.htmode),
         country: str(s.country),
         txpower: str(s.txpower),
+        cellDensity: (['1', '2', '3'].includes(str(s.cell_density)) ? str(s.cell_density) : '0') as Radio['cellDensity'],
+        legacyRates: truthy(s.legacy_rates),
         up: !!rt?.up,
         hardware: str(iw?.hardware?.name),
         htmodes: Array.isArray(iw?.htmodes) ? iw.htmodes.map(String) : [],
@@ -179,6 +203,20 @@ export async function loadAp(): Promise<ApSnapshot> {
   }));
   const radioBand = new Map(radios.map((r) => [r.id, r.band]));
 
+  // wifi-station / wifi-vlan sections (extra passwords), keyed by the
+  // wifi-iface sections they list in `iface`.
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v == null || v === '' ? [] : String(v).split(/\s+/));
+  const stations: { section: string; ifaces: string[]; key: string; vid: string; macs: string[] }[] = [];
+  const vlans: { section: string; ifaces: string[]; vid: string; network: string }[] = [];
+  for (const [section, s] of Object.entries<any>(wl)) {
+    if (s?.['.type'] === 'wifi-station') {
+      stations.push({ section, ifaces: list(s.iface), key: str(s.key), vid: str(s.vid),
+        macs: list(s.mac).map((m) => m.toLowerCase()).filter((m) => m && m !== '00:00:00:00:00:00') });
+    } else if (s?.['.type'] === 'wifi-vlan') {
+      vlans.push({ section, ifaces: list(s.iface), vid: str(s.vid), network: list(s.network)[0] ?? '' });
+    }
+  }
+
   const groups = new Map<string, Ssid>();
   const others: OtherIface[] = [];
   for (const [section, s] of ifaces) {
@@ -197,17 +235,23 @@ export async function loadAp(): Promise<ApSnapshot> {
     const pmf = str(s.ieee80211w) as Ssid['pmf'];
     const fields = {
       encryption: str(s.encryption) || 'none', psk: str(s.key), pmf: (['0', '1', '2'].includes(pmf) ? pmf : '') as Ssid['pmf'],
-      hidden: truthy(s.hidden), isolate: truthy(s.isolate)
+      hidden: truthy(s.hidden), isolate: truthy(s.isolate),
+      macfilter: (['allow', 'deny'].includes(str(s.macfilter)) ? str(s.macfilter) : '') as Ssid['macfilter'],
+      maclist: list(s.maclist).map((m) => m.toLowerCase()),
+      mcastToUnicast: truthy(s.multicast_to_unicast ?? s.multicast_to_unicast_all),
+      proxyArp: truthy(s.proxy_arp)
     };
     const g = groups.get(key);
     if (!g) {
       groups.set(key, {
         key, ssid, network, ...fields, enabled: !member.disabled,
-        radios: [member.device], members: [member], mixed: false
+        radios: [member.device], members: [member], mixed: false, extraKeys: []
       });
     } else {
       if (g.encryption !== fields.encryption || g.psk !== fields.psk || g.pmf !== fields.pmf ||
-          g.hidden !== fields.hidden || g.isolate !== fields.isolate || g.enabled === member.disabled) g.mixed = true;
+          g.hidden !== fields.hidden || g.isolate !== fields.isolate || g.enabled === member.disabled ||
+          g.macfilter !== fields.macfilter || g.maclist.join() !== fields.maclist.join() ||
+          g.mcastToUnicast !== fields.mcastToUnicast || g.proxyArp !== fields.proxyArp) g.mixed = true;
       g.enabled = g.enabled || !member.disabled;
       g.members.push(member);
       g.radios.push(member.device);
@@ -217,12 +261,20 @@ export async function loadAp(): Promise<ApSnapshot> {
   for (const g of ssids) {
     g.members.sort((a, b) => bandRank[a.band] - bandRank[b.band]);
     g.radios = g.members.map((m) => m.device);
+    const mine = new Set(g.members.map((m) => m.section));
+    for (const st of stations) {
+      if (!st.ifaces.some((i) => mine.has(i))) continue;
+      const v = vlans.find((x) => x.vid === st.vid && x.ifaces.some((i) => mine.has(i)));
+      g.extraKeys.push({ key: st.key, network: st.vid ? (v?.network ?? '') : '', macs: st.macs });
+    }
   }
 
   return {
     radios, ssids, others,
     networks: networkOptions(net),
-    sections: new Set(Object.keys(wl))
+    sections: new Set(Object.keys(wl)),
+    stationSections: stations.map((x) => ({ section: x.section, ifaces: x.ifaces })),
+    vlanSections: vlans.map((x) => ({ section: x.section, ifaces: x.ifaces }))
   };
 }
 
@@ -249,6 +301,7 @@ export const PMF_OPTIONS: { v: Ssid['pmf']; label: string }[] = [
 ];
 
 const isSae = (e: string) => e === 'sae' || e.startsWith('sae+');
+export const MAC_RE = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
 
 /** Why this SSID cannot be saved, or '' when it is fine. */
 export function ssidProblem(s: Ssid, all: Ssid[], origKey: string | null): string {
@@ -262,6 +315,16 @@ export function ssidProblem(s: Ssid, all: Ssid[], origKey: string | null): strin
   }
   if (isSae(s.encryption) && (s.pmf === '0' || s.pmf === '1')) return 'WPA3-only networks require PMF (set it to Required or Default).';
   if (s.encryption === 'sae-mixed' && s.pmf === '0') return 'WPA2/WPA3 networks need PMF at least Optional.';
+  for (const m of s.maclist) if (!MAC_RE.test(m)) return `“${m}” is not a MAC address (aa:bb:cc:dd:ee:ff).`;
+  if (s.macfilter === 'allow' && !s.maclist.length) return 'An allow list with no devices would let nobody in. Add devices or turn the filter off.';
+  if (s.extraKeys.length && !extraKeysAllowed(s.encryption)) return 'Extra passwords need WPA2-Personal security (see the note next to them).';
+  const seen = new Set([s.psk]);
+  for (const k of s.extraKeys) {
+    if (k.key.length < 8 || k.key.length > 63) return 'Every extra password needs 8–63 characters.';
+    if (seen.has(k.key)) return 'Each password must be different (including the main one).';
+    seen.add(k.key);
+    for (const m of k.macs) if (!MAC_RE.test(m)) return `“${m}” is not a MAC address (aa:bb:cc:dd:ee:ff).`;
+  }
   for (const o of all) {
     if (o.key === origKey) continue;
     if (o.ssid === s.ssid && o.radios.some((r) => s.radios.includes(r))) {
@@ -295,14 +358,61 @@ async function stageIface(section: string, s: Ssid) {
   else await uciSet('wireless', section, { key: s.psk });
   if (s.pmf) await uciSet('wireless', section, { ieee80211w: s.pmf });
   else await uciDelete('wireless', section, 'ieee80211w').catch(() => {});
+  if (s.macfilter) {
+    await uciSet('wireless', section, { macfilter: s.macfilter });
+    if (s.maclist.length) await uciSet('wireless', section, { maclist: s.maclist });
+    else await uciDelete('wireless', section, 'maclist').catch(() => {});
+  } else {
+    await uciDelete('wireless', section, 'macfilter').catch(() => {});
+    if (s.maclist.length) await uciSet('wireless', section, { maclist: s.maclist });  // keep the list for later
+    else await uciDelete('wireless', section, 'maclist').catch(() => {});
+  }
+  for (const [opt, on] of [['multicast_to_unicast', s.mcastToUnicast], ['proxy_arp', s.proxyArp]] as const) {
+    if (on) await uciSet('wireless', section, { [opt]: '1' });
+    else await uciDelete('wireless', section, opt).catch(() => {});
+  }
+  await uciDelete('wireless', section, 'multicast_to_unicast_all').catch(() => {});
+}
+
+/** Rewrite the wifi-station/wifi-vlan sections of one SSID. hostapd names a
+ *  VLAN interface "<ifname>-<vlan name>", which must fit in 15 characters, so
+ *  VLAN names are short ("v200"). */
+async function stageExtraKeys(s: Ssid, sections: string[], snap: ApSnapshot, taken: Set<string>, old: Set<string>) {
+  for (const x of [...snap.stationSections, ...snap.vlanSections]) {
+    if (x.ifaces.some((i) => old.has(i))) await uciDelete('wireless', x.section).catch(() => {});
+  }
+  if (!s.extraKeys.length || !sections.length) return;
+  const vidOf = new Map<string, string>();
+  let next = 4000;
+  for (const k of s.extraKeys) {
+    const target = k.network && k.network !== s.network ? k.network : '';
+    if (target && !vidOf.has(target)) {
+      const n = snap.networks.find((x) => x.id === target);
+      const vid = String(n?.vlan ?? next++);
+      vidOf.set(target, vid);
+      const name = uniqueName(`vlan_${slug(s.ssid)}_${vid}`, taken);
+      await uciAdd('wireless', 'wifi-vlan', name, { name: `v${vid}`, vid, network: [target], iface: sections });
+    }
+    const name = uniqueName(`ppsk_${slug(s.ssid)}`, taken);
+    const v: Record<string, unknown> = { key: k.key, iface: sections, mac: k.macs.length ? k.macs : ['00:00:00:00:00:00'] };
+    if (target) v.vid = vidOf.get(target);
+    await uciAdd('wireless', 'wifi-station', name, v);
+  }
+}
+function uniqueName(base: string, taken: Set<string>): string {
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
+  taken.add(name);
+  return name;
 }
 
 /** Stage and apply (with rollback) an edited or new SSID. `orig` is null for a new one. */
 export async function saveSsid(orig: Ssid | null, s: Ssid, snap: ApSnapshot): Promise<void> {
   const taken = new Set(snap.sections);
   const members = orig?.members ?? [];
+  const kept: string[] = [];
   for (const m of members) {
-    if (s.radios.includes(m.device)) await stageIface(m.section, s);
+    if (s.radios.includes(m.device)) { await stageIface(m.section, s); kept.push(m.section); }
     else await uciDelete('wireless', m.section);
   }
   for (const rid of s.radios) {
@@ -311,11 +421,17 @@ export async function saveSsid(orig: Ssid | null, s: Ssid, snap: ApSnapshot): Pr
     const name = newSectionName(s.ssid, band, taken);
     await uciAdd('wireless', 'wifi-iface', name, { device: rid, mode: 'ap' });
     await stageIface(name, s);
+    kept.push(name);
   }
+  await stageExtraKeys(s, kept, snap, taken, new Set(members.map((m) => m.section)));
   await uciApplyRollback();
 }
 
-export async function deleteSsid(s: Ssid): Promise<void> {
+export async function deleteSsid(s: Ssid, snap: ApSnapshot): Promise<void> {
+  const mine = new Set(s.members.map((m) => m.section));
+  for (const x of [...snap.stationSections, ...snap.vlanSections]) {
+    if (x.ifaces.some((i) => mine.has(i))) await uciDelete('wireless', x.section).catch(() => {});
+  }
   for (const m of s.members) await uciDelete('wireless', m.section);
   await uciApplyRollback();
 }
@@ -357,7 +473,10 @@ export function htmodeOptions(r: Radio): string[] {
 export const htmodeSupported = (r: Radio) => !r.htmode || !r.htmodes.length || r.htmodes.includes(r.htmode);
 
 export async function saveRadio(r: Radio): Promise<void> {
-  const v: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel, htmode: r.htmode };
+  const v: Record<string, unknown> = {
+    disabled: r.disabled ? '1' : '0', channel: r.channel, htmode: r.htmode,
+    cell_density: r.cellDensity, legacy_rates: r.legacyRates ? '1' : '0'
+  };
   if (r.country.trim()) v.country = r.country.trim().toUpperCase();
   await uciSet('wireless', r.id, v);
   if (r.txpower.trim()) await uciSet('wireless', r.id, { txpower: r.txpower.trim() });
@@ -517,6 +636,22 @@ export async function loadClients(snap: ApSnapshot): Promise<ApClient[]> {
   return (await Promise.all(jobs)).flat();
 }
 
+/** The SSID group a running interface belongs to. */
+export function ssidOfIfname(snap: ApSnapshot, ifname: string): Ssid | undefined {
+  return snap.ssids.find((g) => g.members.some((m) => m.ifname === ifname));
+}
+
+/** Keep a device off one SSID (all its bands): add it to the deny list, or
+ *  take it off the allow list. Applied with rollback; the caller kicks it. */
+export async function blockOnSsid(g: Ssid, mac: string): Promise<void> {
+  const m = mac.toLowerCase();
+  const next: Pick<Ssid, 'macfilter' | 'maclist'> = g.macfilter === 'allow'
+    ? { macfilter: 'allow', maclist: g.maclist.filter((x) => x !== m) }
+    : { macfilter: 'deny', maclist: g.macfilter === 'deny' ? [...new Set([...g.maclist, m])] : [m] };
+  for (const mem of g.members) await uciSet('wireless', mem.section, next);
+  await uciApplyRollback();
+}
+
 /** Kick a station off an AP interface. It may reconnect right away (no ban). */
 export async function disconnectClient(ifname: string, mac: string): Promise<void> {
   await call(`hostapd.${ifname}`, 'del_client', { addr: mac.toLowerCase(), reason: 5, deauth: true, ban_time: 0 });
@@ -561,4 +696,67 @@ export function fmtBytes(n: number): string {
 export function signalBars(dbm: number): number {
   if (!dbm) return 0;
   return dbm >= -55 ? 4 : dbm >= -66 ? 3 : dbm >= -77 ? 2 : 1;
+}
+
+// ---------------------------------------------------------------------------
+// Channel load + neighbour scan
+// ---------------------------------------------------------------------------
+
+export interface SurveyPoint { mhz: number; active: number; busy: number; noise: number; }
+
+/** Raw survey counters (cumulative, in ms) for every frequency the radio
+ *  has measured. Busy % needs two samples (see busyBetween). */
+export async function survey(ifname: string): Promise<SurveyPoint[]> {
+  const r = await call<any>('iwinfo', 'survey', { device: ifname });
+  return (r?.results ?? []).map((x: any) => ({
+    mhz: Number(x.mhz), active: Number(x.active_time) || 0, busy: Number(x.busy_time) || 0, noise: Number(x.noise) || 0
+  }));
+}
+
+/** Busy % on one frequency between two samples, or null when the counters
+ *  are unusable (some MT7915 firmware reports busy > active). */
+export function busyBetween(a: SurveyPoint | undefined, b: SurveyPoint | undefined): number | null {
+  if (!a || !b) return null;
+  const act = b.active - a.active, busy = b.busy - a.busy;
+  if (act <= 0 || busy < 0 || busy > act * 1.05) return null;
+  return Math.min(100, Math.round((busy / act) * 100));
+}
+
+/** Busy % from a single dwell (what a scan leaves behind for channels the
+ *  radio is not on), or null when it is not a short, plausible dwell. */
+export function busyOfDwell(p: SurveyPoint): number | null {
+  if (p.active <= 0 || p.active > 5000 || p.busy > p.active) return null;
+  return Math.round((p.busy / p.active) * 100);
+}
+
+export const mhzToChannel = (mhz: number): number =>
+  mhz === 2484 ? 14 : mhz < 2484 ? (mhz - 2407) / 5 : mhz >= 5955 ? (mhz - 5950) / 5 : (mhz - 5000) / 5;
+
+export interface Neighbour {
+  ssid: string; bssid: string; channel: number; mhz: number; signal: number;
+  width: number; security: string;
+}
+
+/** Scan for other networks from one of the radio's AP interfaces. Takes the
+ *  radio off its channel for a few seconds. */
+export async function scan(ifname: string): Promise<Neighbour[]> {
+  const r = await call<any>('iwinfo', 'scan', { device: ifname });
+  return (r?.results ?? []).map((x: any): Neighbour => {
+    const ht = x.ht_operation ?? {}, vht = x.vht_operation ?? {};
+    let width = 20;
+    if (ht.secondary_channel_offset && ht.secondary_channel_offset !== 'no secondary') width = 40;
+    if (Number(vht.channel_width) >= 80) width = Number(vht.channel_width);
+    const e = x.encryption ?? {};
+    let security = 'Open';
+    if (e.enabled) {
+      const a: string[] = e.authentication ?? [];
+      const w: number[] = e.wpa ?? [];
+      security = a.includes('sae') ? (a.includes('psk') ? 'WPA2/WPA3' : 'WPA3')
+        : a.includes('802.1x') ? 'Enterprise' : w.includes(2) ? (w.includes(1) ? 'WPA/WPA2' : 'WPA2') : w.length ? 'WPA' : 'WEP';
+    }
+    return {
+      ssid: str(x.ssid), bssid: str(x.bssid).toUpperCase(), channel: Number(x.channel) || 0, mhz: Number(x.mhz) || 0,
+      signal: Number(x.signal) || 0, width, security
+    };
+  });
 }
