@@ -144,10 +144,12 @@ function trySubscribe() {
 }
 trySubscribe();
 
+// uhttpd's /ubus endpoint adds ubus_rpc_session to every call, and ucode
+// rejects arguments a method does not declare, so accept it (and ignore it).
 conn.publish('clientnames', {
 	dump: {
 		call: () => table,
-		args: {}
+		args: { ubus_rpc_session: '' }
 	}
 });
 

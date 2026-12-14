@@ -417,7 +417,10 @@ export async function loadAliases(): Promise<Map<string, Alias>> {
 
 /** Hostnames/IPs learned from DHCP; empty when the service is not installed. */
 export async function loadLearned(): Promise<Record<string, Learned>> {
-  return await call<Record<string, Learned>>('clientnames', 'dump').catch(() => ({}));
+  return await call<Record<string, Learned>>('clientnames', 'dump').catch((e) => {
+    console.warn('clientnames dump failed; showing aliases only:', e);
+    return {};
+  });
 }
 
 /** Set, change or clear (empty name) the alias for a MAC. Takes effect at
