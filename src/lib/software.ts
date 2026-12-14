@@ -121,7 +121,7 @@ export async function listPackages(): Promise<SoftwareList> {
       available: false,
       managed: true,
       packages: installed,
-      message: 'Packages installed on this router. Install or remove packages with opkg or apk on the router itself.'
+      message: 'Packages installed on this device. Install or remove packages with apk on the device itself.'
     };
   }
   return {

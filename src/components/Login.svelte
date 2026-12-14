@@ -19,7 +19,7 @@
       session.set({ username: r.data?.username ?? username });
     } catch (err) {
       if (err instanceof UbusError && err.code === 6) error = 'Wrong username or password.';
-      else error = 'Could not reach the router. Check the connection and try again.';
+      else error = 'Could not reach the access point. Check the connection and try again.';
     } finally {
       busy = false;
     }

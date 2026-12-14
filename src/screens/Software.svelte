@@ -56,7 +56,9 @@
     <div class="panel-h"><h2>OpenWRT-AP-UI</h2><span class="sub">installed {appVersion}</span></div>
     <div class="panel-b"><span class="hint">This UI (a fork of UnTangled, <span class="mono">ap-mode</span> branch) is installed with
       <span class="mono">scripts/deploy-ap.sh</span>, not from a package feed. Installing UnTangled from upstream's feed would replace it with the router UI,
-      so there is no update button here: redeploy from the fork instead.</span></div>
+      so there is no update button here: redeploy from the fork instead.</span>
+      <p class="hint" style="margin:10px 0 0">Based on <a href="https://github.com/bidhata/untangled" target="_blank" rel="noopener">UnTangled</a> by Krish Paul (GPL-2.0-or-later) ·
+        source: <a href="https://github.com/matuszelenak/untangled/tree/ap-mode" target="_blank" rel="noopener">github.com/matuszelenak/untangled</a> (ap-mode)</p></div>
   </div>
 
   {#if apps.length}
@@ -112,12 +114,12 @@
 
 <style>
   .appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-  .appcard { text-align: left; padding: 13px 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--panel-2); cursor: default; }
+  .appcard { text-align: left; padding: 13px 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--panel-2); cursor: default; }
   .appcard.link { cursor: pointer; }
   .appcard.link:hover { border-color: var(--accent); }
   .appcard:disabled { opacity: 1; }
   .appname { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .chev { color: var(--muted); font-size: 18px; line-height: 1; }
   .apphint { color: var(--muted); font-size: 12px; margin-top: 4px; }
-  .appbadge { margin-left: 7px; font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--accent-deep); background: rgba(15,181,196,.14); padding: 2px 7px; border-radius: 999px; vertical-align: middle; }
+  .appbadge { margin-left: 7px; font-size: 11px; font-weight: 500; color: var(--accent-deep); background: rgba(15,181,196,.14); padding: 2px 7px; border-radius: 999px; vertical-align: middle; }
 </style>

@@ -64,13 +64,9 @@
 </script>
 
 <div class="app">
-  <div class="brandbar">
-    <div class="logo"><img src="openwrt-logo.svg" alt="" /></div>
-    <div class="brand-txt"><b>OpenWRT</b></div>
-  </div>
-
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
   <Sidebar open={sidebarOpen} onNavigate={() => (sidebarOpen = false)} />
+  {#if sidebarOpen}<button class="scrim" aria-label="Close menu" on:click={() => (sidebarOpen = false)}></button>{/if}
 
   <main class="main">
     {#if Current}

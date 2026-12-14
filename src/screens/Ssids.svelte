@@ -320,7 +320,7 @@
   /* one control width for the whole form */
   .ctl > input[type=text], .ctl > input[type=password], .ctl > select { width: 280px; max-width: 100%; box-sizing: border-box; }
 
-  .sect { margin: 26px 0 2px; font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .sect { margin: 22px 0 4px; padding-top: 16px; border-top: 1px solid var(--line-soft); font-size: 14px; font-weight: 600; color: var(--ink); }
   .sectnote { margin: 8px 0 4px; max-width: 640px; line-height: 1.5; }
   .sectnote .warn { display: block; margin-top: 6px; color: var(--crit); }
   .ctl.col { flex-direction: column; align-items: flex-start; gap: 6px; }

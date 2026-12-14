@@ -208,8 +208,8 @@
 
   .sub2 { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
   .sub2.mono { display: flex; gap: 10px; align-items: center; }
-  .tag { font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
-         color: var(--warn, #b45309); border: 1px solid currentColor; border-radius: 5px; padding: 0 5px; line-height: 15px; opacity: .8; margin-left: 8px; vertical-align: 1px; }
+  .tag { font-family: inherit; font-size: 11px; font-weight: 500;
+         color: var(--warn, #b45309); border: 0; background: var(--warn-soft); border-radius: var(--r-ctl); padding: 0 6px; line-height: 18px; margin-left: 8px; vertical-align: 1px; }
 
   .namebtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
   .namebtn .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }

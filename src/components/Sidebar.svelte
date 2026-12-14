@@ -7,8 +7,9 @@
   export let open: boolean = false;
   export let onNavigate: () => void = () => {};
 
-  const version = __APP_VERSION__;
-
+  // Icon rail, UniFi style: the access-point pages at the top, everything else
+  // (system pages, plugins) pinned to the bottom. Labels show as tooltips; on
+  // phones the rail turns into a drawer and the labels sit next to the icons.
   $: groups = buildNav(nav, $plugins);
 
   function navigate(id: string) {
@@ -18,22 +19,15 @@
 </script>
 
 <nav class="sidebar" class:open aria-label="Main navigation">
-  {#each groups as group}
-    <div class="nav-label">{group.label}</div>
-    <div class="nav-group">
+  {#each groups as group, gi}
+    <div class="nav-sec" class:bottom={gi === 1}>
+      <div class="nav-label">{group.label}</div>
       {#each group.items as item}
-        <button class="nav-item" class:active={$route === item.id} on:click={() => navigate(item.id)}>
+        <button class="nav-item" class:active={$route === item.id} on:click={() => navigate(item.id)} aria-label={item.label}>
           <Icon name={item.icon} />
-          {item.label}
-          {#if item.soon}<span class="tag">soon</span>{/if}
+          <span class="nl">{item.label}</span>
         </button>
       {/each}
     </div>
   {/each}
-
-  <div class="nav-foot">
-    <div class="ver">OpenWRT-AP-UI {version}</div>
-    <div>based on <a href="https://github.com/bidhata/untangled" target="_blank" rel="noopener">UnTangled</a> by Krish Paul</div>
-    <a class="gh" href="https://github.com/matuszelenak/untangled/tree/ap-mode" target="_blank" rel="noopener"><svg><use href="#i-github" /></svg> GitHub</a>
-  </div>
 </nav>
