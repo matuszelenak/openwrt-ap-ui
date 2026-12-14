@@ -5,7 +5,7 @@
 // So the change is applied with a rollback timer and the browser is sent to the
 // new address carrying the session in the URL fragment (see handoff.ts); the
 // page there confirms. If it never arrives, the AP restores the old address.
-import { call, uciGet, uciSet, uciDelete, uciApply, uciApplyRollback, getSession } from './ubus';
+import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, getSession } from './ubus';
 import { isIpv4, isNetmask } from './validate';
 
 const str = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? (v[0] ?? '') : v));
@@ -151,5 +151,72 @@ export async function loadBridges(): Promise<BridgeCfg[]> {
 /** Stage + apply with rollback; the caller runs the keep/revert dialog. */
 export async function saveBridge(b: BridgeCfg): Promise<void> {
   await uciSet('network', b.section, { igmp_snooping: b.igmpSnooping ? '1' : '0', multicast_querier: b.querier ? '1' : '0' });
+  await uciApplyRollback(120);
+}
+
+// ---------------------------------------------------------------------------
+// VLANs on the uplink (a VLAN-aware bridge with one `bridge-vlan` per VLAN and
+// an address-less `interface` on <bridge>.<vid> that SSIDs attach to)
+// ---------------------------------------------------------------------------
+
+export interface Vlan {
+  iface: string;           // network name SSIDs refer to
+  vid: number;
+  bridge: string;
+  ports: string[];         // e.g. ["lan:t"]
+  tagging: 'tagged' | 'untagged';
+  proto: string;           // 'none' for a plain bridged VLAN
+  vlanSection: string | null;
+}
+export interface VlanState {
+  bridge: { name: string; ports: string[] } | null;
+  aware: boolean;          // the bridge filters VLANs (has bridge-vlan sections)
+  vlans: Vlan[];
+  names: Set<string>;      // every section name in the network config
+}
+
+export async function loadVlans(): Promise<VlanState> {
+  const net: Record<string, any> = ((await uciGet('network')) as any)?.values ?? {};
+  let bridge: VlanState['bridge'] = null;
+  const bv = new Map<string, { section: string; ports: string[] }>();
+  for (const [id, s] of Object.entries<any>(net)) {
+    if (s?.['.type'] === 'device' && str(s.type) === 'bridge' && !bridge) bridge = { name: str(s.name), ports: list(s.ports) };
+    if (s?.['.type'] === 'bridge-vlan') bv.set(`${str(s.device)}.${str(s.vlan)}`, { section: id, ports: list(s.ports) });
+  }
+  const vlans: Vlan[] = [];
+  for (const [id, s] of Object.entries<any>(net)) {
+    if (s?.['.type'] !== 'interface') continue;
+    const m = str(s.device).match(/^(.+)\.(\d+)$/);
+    if (!m) continue;
+    const v = bv.get(str(s.device));
+    vlans.push({
+      iface: id, vid: +m[2], bridge: m[1], ports: v?.ports ?? [],
+      tagging: (v?.ports ?? []).some((p) => /:u/.test(p)) ? 'untagged' : 'tagged',
+      proto: str(s.proto) || 'none', vlanSection: v?.section ?? null
+    });
+  }
+  vlans.sort((a, b) => a.vid - b.vid);
+  return { bridge, aware: bv.size > 0, vlans, names: new Set(Object.keys(net)) };
+}
+
+export function vlanProblem(name: string, vid: number, st: VlanState): string {
+  if (!/^[a-z][a-z0-9_]{0,13}$/.test(name)) return 'Name: lower-case letters, digits and _ only, starting with a letter (up to 14 characters).';
+  if (st.names.has(name)) return `“${name}” is already used in the network configuration.`;
+  if (!Number.isInteger(vid) || vid < 2 || vid > 4094) return 'VLAN ID must be between 2 and 4094.';
+  if (st.vlans.some((v) => v.vid === vid)) return `VLAN ${vid} already exists.`;
+  return '';
+}
+
+/** Tag a new VLAN on the uplink port(s) and give it a network SSIDs can use. Applied with rollback. */
+export async function addVlan(st: VlanState, name: string, vid: number): Promise<void> {
+  if (!st.bridge || !st.aware) throw new Error('the bridge is not VLAN-aware');
+  await uciAdd('network', 'bridge-vlan', undefined, { device: st.bridge.name, vlan: String(vid), ports: st.bridge.ports.map((p) => `${p}:t`) });
+  await uciAdd('network', 'interface', name, { device: `${st.bridge.name}.${vid}`, proto: 'none' });
+  await uciApplyRollback(120);
+}
+
+export async function removeVlan(v: Vlan): Promise<void> {
+  await uciDelete('network', v.iface);
+  if (v.vlanSection) await uciDelete('network', v.vlanSection);
   await uciApplyRollback(120);
 }

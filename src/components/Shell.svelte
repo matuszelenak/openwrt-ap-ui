@@ -13,6 +13,9 @@
   import Firmware from '../screens/Firmware.svelte';
   import Administration from '../screens/Administration.svelte';
   import Software from '../screens/Software.svelte';
+  import Events from '../screens/Events.svelte';
+  import Networks from '../screens/Networks.svelte';
+  import Diagnostics from '../screens/Diagnostics.svelte';
   import Toasts from './Toasts.svelte';
   import ConfirmApply from './ConfirmApply.svelte';
   import PluginHost from './PluginHost.svelte';
@@ -39,7 +42,11 @@
     log: SystemLog,
     firmware: Firmware,
     admin: Administration,
-    software: Software
+    software: Software,
+    events: Events,
+    networks: Networks,
+    diag: Diagnostics,
+    ping: Diagnostics // the old Ping plugin's address
   };
 
   // Opened at a new management address: offer keep/revert for what is left of

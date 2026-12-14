@@ -103,7 +103,7 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">System</div><h1>Management IP</h1><p>The address the AP itself uses — for this page, SSH, NTP and updates. The VLANs it bridges need no address on the AP.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">Network</div><h1>Management IP</h1><p>The address the AP itself uses — for this page, SSH, NTP and updates. The VLANs it bridges need no address on the AP.</p></div></div>
 
 {#if moving}
   <div class="panel" style="max-width:720px"><div class="panel-b" style="padding:28px">

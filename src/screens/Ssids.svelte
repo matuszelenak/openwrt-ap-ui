@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
+  import WifiQr from '../components/WifiQr.svelte';
   import {
     loadAp, saveSsid, deleteSsid, ssidProblem, encOptions, PMF_OPTIONS, BAND_CLASS, loadAliases, extraKeysAllowed, MAC_RE,
     type ApSnapshot, type Ssid, type Alias
@@ -18,6 +19,7 @@
   let edit: Ssid | null = null;
   let orig: Ssid | null = null;   // null while adding a new SSID
   let showKey = false;
+  let qr: Ssid | null = null;       // SSID whose join code is shown
 
   let aliases = new Map<string, Alias>();
   let newMac = '';
@@ -123,7 +125,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Access Point</div><h1>SSIDs</h1><p>Every Wi-Fi network this AP broadcasts, and the network (VLAN) each one bridges into.</p></div>
+  <div><div class="breadcrumb">Wi-Fi</div><h1>SSIDs</h1><p>Every Wi-Fi network this AP broadcasts, and the network (VLAN) each one bridges into.</p></div>
   {#if snap && !edit}<button class="btn primary" on:click={startAdd}>+ Add SSID</button>{/if}
 </div>
 
@@ -282,7 +284,10 @@
       <div class="gcard" class:off={!s.enabled}>
         <div class="gc-top">
           <b>{s.ssid}</b>
-          <button class="btn sm" on:click={() => startEdit(s)}>Edit</button>
+          <span class="gc-act">
+            {#if s.enabled}<button class="btn sm ghost" title="Show a QR code phones can scan to join" on:click={() => (qr = s)}>QR</button>{/if}
+            <button class="btn sm" on:click={() => startEdit(s)}>Edit</button>
+          </span>
         </div>
         <div class="gc-meta">
           {#each s.members as m}<span class="bandchip {BAND_CLASS[m.band]}" class:dim={m.disabled}>{m.band === '24' ? '2.4 GHz' : `${m.band} GHz`}</span>{/each}
@@ -316,7 +321,10 @@
   </div></details>
 {/if}
 
+{#if qr}<WifiQr ssid={qr.ssid} password={qr.psk} encryption={qr.encryption} hidden={qr.hidden} on:close={() => (qr = null)} />{/if}
+
 <style>
+  .gc-act { display: inline-flex; gap: 4px; flex: none; }
   /* one control width for the whole form */
   .ctl > input[type=text], .ctl > input[type=password], .ctl > select { width: 280px; max-width: 100%; box-sizing: border-box; }
 

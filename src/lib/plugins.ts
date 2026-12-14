@@ -56,7 +56,7 @@ export async function loadPlugins(): Promise<void> {
 /** Merge plugin-contributed items into the core navigation. */
 export function buildNav(core: NavGroup[], plugs: UntangledPlugin[]): NavGroup[] {
   if (!plugs.length) return core;
-  const groups: NavGroup[] = core.map((g) => ({ label: g.label, items: [...g.items] }));
+  const groups: NavGroup[] = core.map((g) => ({ ...g, items: [...g.items] }));
   for (const p of plugs) {
     const label = p.group || 'Plugins';
     const item: NavItem = { id: p.id, label: p.title, icon: p.icon?.startsWith('i-') ? p.icon : 'i-plugin' };

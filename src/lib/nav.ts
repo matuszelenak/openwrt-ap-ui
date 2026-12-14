@@ -7,30 +7,46 @@ export interface NavItem {
 export interface NavGroup {
   label: string;
   items: NavItem[];
+  bottom?: boolean;        // pinned to the bottom of the sidebar
 }
 
-// AP fork: an access point bridges VLANs and has no WAN, DHCP server or
-// firewall of its own, so the router screens are left out of the menu (and the
-// route table in Shell.svelte). Their code stays untouched to ease upstream merges.
+// An access point bridges VLANs and has no WAN, DHCP server or firewall of its
+// own, so the menu follows what an AP does: who is on it, the Wi-Fi it
+// broadcasts, the wired side, and the device itself. The upstream router
+// screens are not routed (see Shell.svelte); their code is left in the tree.
 export const nav: NavGroup[] = [
   {
-    label: 'Access Point',
+    label: 'Access point',
     items: [
       { id: 'overview', label: 'Overview', icon: 'i-map' },
-      { id: 'ssids', label: 'SSIDs', icon: 'i-wifi' },
       { id: 'clients', label: 'Clients', icon: 'i-clients' },
+      { id: 'events', label: 'Events', icon: 'i-bell' }
+    ]
+  },
+  {
+    label: 'Wi-Fi',
+    items: [
+      { id: 'ssids', label: 'SSIDs', icon: 'i-wifi' },
       { id: 'radios', label: 'Radios', icon: 'i-wan' },
       { id: 'channels', label: 'Channels', icon: 'i-qos' }
     ]
   },
   {
-    label: 'System',
+    label: 'Network',
     items: [
-      { id: 'mgmt', label: 'Management IP', icon: 'i-lan' },
+      { id: 'networks', label: 'Networks', icon: 'i-layers' },
+      { id: 'mgmt', label: 'Management IP', icon: 'i-lan' }
+    ]
+  },
+  {
+    label: 'System',
+    bottom: true,
+    items: [
       { id: 'admin', label: 'Administration', icon: 'i-admin' },
-      { id: 'log', label: 'System Log', icon: 'i-log' },
       { id: 'firmware', label: 'Firmware', icon: 'i-power' },
-      { id: 'software', label: 'Software', icon: 'i-pkg' }
+      { id: 'software', label: 'Software', icon: 'i-pkg' },
+      { id: 'log', label: 'System Log', icon: 'i-log' },
+      { id: 'diag', label: 'Diagnostics', icon: 'i-pulse' }
     ]
   }
 ];

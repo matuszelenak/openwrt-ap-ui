@@ -2,8 +2,13 @@
   import { onMount, onDestroy } from 'svelte';
   import {
     loadAp, loadClients, disconnectClient, setAlias, blockOnSsid, ssidOfIfname, fmtRate, fmtDuration, fmtBytes, signalBars, BAND_CLASS,
-    type ApSnapshot, type ApClient
+    loadAliases, loadLearned, BAND_LABEL,
+    type ApSnapshot, type ApClient, type Alias, type Learned, type KnownDevice
   } from '../lib/ap';
+  import { loadSeen, forgetDevice, ago, type SeenDevice } from '../lib/apmon';
+  import { loadOui, vendorOf } from '../lib/oui';
+  import ClientDetail from '../components/ClientDetail.svelte';
+  import { focusMac } from '../lib/stores';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
 
@@ -14,6 +19,22 @@
   let busy = '';
   let timer: ReturnType<typeof setInterval> | undefined;
 
+  // Everything known about devices that are not connected right now.
+  let tab: 'online' | 'all' = 'online';
+  let aliases = new Map<string, Alias>();
+  let learned: Record<string, Learned> = {};
+  let seen: Record<string, SeenDevice> = {};
+  let apNow = Math.floor(Date.now() / 1000);
+  let hasSeen = true;
+  let oui = false;
+  let selected = '';                   // MAC (upper case) shown in the side panel
+  let tick = 0;
+
+  async function refreshKnown() {
+    const [a, l, s] = await Promise.all([loadAliases().catch(() => aliases), loadLearned(), loadSeen()]);
+    aliases = a; learned = l; hasSeen = !!s;
+    if (s) { seen = s.devices; apNow = s.now; }
+  }
   async function refresh() {
     try {
       if (!snap) snap = await loadAp();
@@ -22,8 +43,54 @@
     } catch {
       error = 'Could not read the client list.';
     }
+    if (tick++ % 4 === 0) await refreshKnown().catch(() => {});
   }
-  onMount(() => { refresh(); timer = setInterval(refresh, 5000); });
+  onMount(() => {
+    refresh(); timer = setInterval(refresh, 5000); loadOui().then(() => (oui = true));
+    if ($focusMac) { selected = $focusMac; tab = 'all'; focusMac.set(''); }
+  });
+
+  $: devices = ((): KnownDevice[] => {
+    void oui;
+    const macs = new Set<string>([...clients.map((c) => c.mac.toLowerCase()), ...aliases.keys(), ...Object.keys(seen)]);
+    return [...macs].map((m): KnownDevice => {
+      const MAC = m.toUpperCase();
+      const online = clients.find((c) => c.mac === MAC) ?? null;
+      const a = aliases.get(m), l = learned[m] ?? {}, s = seen[m] ?? {};
+      return {
+        mac: MAC, alias: a?.name ?? '', aliasId: a?.id ?? null, hostname: l.hostname ?? '', name: a?.name || l.hostname || '',
+        dhcpVendor: l.vendor ?? '', vendor: vendorOf(MAC), ip: online?.ip || l.ip || '',
+        random: (parseInt(MAC.slice(0, 2), 16) & 0x02) === 0x02, online,
+        first: s.first, last: online ? apNow : s.last, ssid: online?.ssid ?? s.ssid, band: online?.band ?? s.band
+      };
+    });
+  })();
+  $: byMac = new Map(devices.map((d) => [d.mac, d]));
+  $: sel = selected ? byMac.get(selected) ?? null : null;
+  $: allShown = devices
+    .filter((d) => !q || [d.mac, d.ip, d.name, d.hostname, d.vendor, d.ssid ?? ''].some((x) => x.toLowerCase().includes(q)))
+    .sort((a, b) => (a.online ? 0 : 1) - (b.online ? 0 : 1) || (a.online
+      ? (a.name ? 0 : 1) - (b.name ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) || a.mac.localeCompare(b.mac)
+      : (b.last ?? 0) - (a.last ?? 0) || a.mac.localeCompare(b.mac)));
+
+  async function renameDevice(d: KnownDevice, name: string) {
+    try {
+      await setAlias(d.mac, name, d.aliasId);
+      toast(name ? `Named ${d.mac} “${name}”` : `Removed the name for ${d.mac}`);
+      await Promise.all([refresh(), refreshKnown()]);
+    } catch (e) { toast(`Could not save the name: ${(e as Error).message}`); }
+  }
+  async function forget(d: KnownDevice) {
+    if (!confirm(`Forget ${d.name || d.mac}? This removes its name and history. It shows up again if it reconnects.`)) return;
+    busy = d.mac;
+    try {
+      if (d.aliasId) await setAlias(d.mac, '', d.aliasId);
+      await forgetDevice(d.mac).catch(() => {});
+      if (selected === d.mac) selected = '';
+      await refreshKnown();
+    } catch (e) { toast(`Could not forget the device: ${(e as Error).message}`); }
+    finally { busy = ''; }
+  }
   onDestroy(() => clearInterval(timer));
 
   // Inline rename
@@ -94,14 +161,44 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Access Point</div><h1>Clients</h1><p>Devices associated right now, per SSID. Refreshes every 5 seconds.</p></div>
-  <input class="tsearch" type="search" placeholder="Filter by MAC, IP, SSID…" bind:value={filter} />
+  <div><div class="breadcrumb">Access point</div><h1>Clients</h1><p>{tab === 'online' ? 'Devices connected right now, per SSID. Refreshes every 5 seconds.' : 'Every device this AP has seen or that you have named.'}</p></div>
+  <input class="tsearch" type="search" placeholder="Filter by name, MAC, IP, SSID…" bind:value={filter} />
+</div>
+<div class="seg" role="tablist">
+  <button class:active={tab === 'online'} on:click={() => (tab = 'online')}>Connected <span class="cnt">{clients.length}</span></button>
+  <button class:active={tab === 'all'} on:click={() => (tab = 'all')}>All devices <span class="cnt">{devices.length}</span></button>
 </div>
 
 {#if error && !clients.length}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={refresh}>Retry</button></div></div>
 {:else if !snap}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading clients…</div></div>
+{:else if tab === 'all'}
+  <div class="panel">
+    <div class="tw">
+      <table class="clients ct at">
+        <thead><tr><th class="c-dev">Device</th><th class="a-st">Status</th><th class="a-net">Last network</th><th class="a-ip">IP address</th><th class="a-first">First seen</th><th class="a-act"></th></tr></thead>
+        <tbody>
+          {#each allShown as d (d.mac)}
+            <tr class="rowlink" class:sel={selected === d.mac} class:offline={!d.online} on:click={() => (selected = d.mac)}>
+              <td class="c-dev">
+                <span class="nm" class:mono={!d.name}>{d.name || d.mac}</span>
+                {#if d.random}<span class="tag" title="Randomized (private) MAC: the device uses a different one per network">private</span>{/if}
+                <div class="sub2 mono">{#if d.name}<span>{d.mac}</span>{/if}{#if d.vendor}<span class="vend">{d.vendor}</span>{/if}</div>
+              </td>
+              <td class="a-st">{#if d.online}<span class="statechip st-ok" style="margin-left:0">Online</span>{:else}<span class="hint">{d.last ? ago(apNow, d.last) : 'not seen yet'}</span>{/if}</td>
+              <td class="a-net">{#if d.ssid}{d.ssid}{#if d.band} <span class="bandchip {BAND_CLASS[d.band]}">{d.band === '24' ? '2.4' : d.band} GHz</span>{/if}{:else}<span class="hint">—</span>{/if}</td>
+              <td class="a-ip mono">{d.ip || '—'}</td>
+              <td class="a-first hint">{d.first ? new Date(d.first * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</td>
+              <td class="a-act">{#if !d.online}<button class="btn sm ghost blk" disabled={busy === d.mac} on:click|stopPropagation={() => forget(d)}>Forget</button>{/if}</td>
+            </tr>
+          {/each}
+          {#if !allShown.length}<tr><td colspan="6" class="hint" style="padding:24px 16px">{q ? 'Nothing matches the filter.' : 'No devices yet.'}</td></tr>{/if}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {#if !hasSeen}<p class="hint">Last-seen times need the <span class="mono">apmon</span> service on the AP (installed by <span class="mono">scripts/deploy-ap.sh</span>). Without it this lists connected and named devices only.</p>{/if}
 {:else}
   {#each groups as { s, rows } (s.key)}
     <div class="panel" class:empty={!rows.length}>
@@ -126,20 +223,21 @@
             </thead>
             <tbody>
               {#each rows as c (c.ifname + c.mac)}
-                <tr>
+                <tr class="rowlink" class:sel={selected === c.mac} on:click={() => (selected = c.mac)}>
                   <td class="c-dev">
                     {#if editing === c.ifname + c.mac}
                       <input class="rename" type="text" bind:value={draft} maxlength="64" placeholder={c.hostname || 'Name this device'}
-                        use:focusEl on:keydown={(e) => renameKey(e, c)} on:blur={() => saveRename(c)} />
+                        use:focusEl on:click|stopPropagation on:keydown={(e) => renameKey(e, c)} on:blur={() => saveRename(c)} />
                       <div class="sub2">Enter saves · Esc cancels · empty removes</div>
                     {:else}
-                      <button class="namebtn" title={c.alias && c.hostname && c.hostname !== c.alias ? `Rename (announces itself as “${c.hostname}”)` : 'Rename'} on:click={() => startRename(c)}>
+                      <button class="namebtn" title={c.alias && c.hostname && c.hostname !== c.alias ? `Rename (announces itself as “${c.hostname}”)` : 'Rename'} on:click|stopPropagation={() => startRename(c)}>
                         <span class="nm" class:mono={!c.name}>{c.name || c.mac}</span><span class="pencil" aria-hidden="true">✎</span>
                       </button>
                       {#if c.randomMac}<span class="tag" title="Randomized (private) MAC: the device uses a different one per network">private</span>{/if}
                       <div class="sub2 mono" title={c.vendor ? `DHCP vendor class: ${c.vendor}` : ''}>
                         {#if c.ip}<span>{c.ip}</span>{/if}
                         {#if c.name}<span>{c.mac}</span>{/if}
+                        {#if oui && vendorOf(c.mac)}<span class="vend">{vendorOf(c.mac)}</span>{/if}
                       </div>
                     {/if}
                   </td>
@@ -150,8 +248,8 @@
                   <td class="c-conn mono">{fmtDuration(c.connectedSec)}</td>
                   <td class="c-traf mono"><div>↓ {fmtBytes(c.txBytes)}</div><div class="sub2">↑ {fmtBytes(c.rxBytes)}</div></td>
                   <td class="c-act">
-                    <button class="btn sm" on:click={() => kick(c)} disabled={busy === c.mac} title="Disconnect; it may reconnect right away">Disconnect</button>
-                    <button class="btn sm ghost blk" on:click={() => block(c)} disabled={busy === c.mac} title="Keep this device off this SSID">Block</button>
+                    <button class="btn sm" on:click|stopPropagation={() => kick(c)} disabled={busy === c.mac} title="Disconnect; it may reconnect right away">Disconnect</button>
+                    <button class="btn sm ghost blk" on:click|stopPropagation={() => block(c)} disabled={busy === c.mac} title="Keep this device off this SSID">Block</button>
                   </td>
                 </tr>
               {/each}
@@ -161,9 +259,18 @@
       {/if}
     </div>
   {/each}
-  <p class="hint" style="max-width:780px">Names: the one you set (click a device to rename it), else the hostname the device announced when it last asked for an IP address.
+  <p class="hint" style="max-width:780px">Click a device for its details and history. Names: the one you set (click the name to rename it), else the hostname the device announced when it last asked for an IP address.
     Hostnames and IPs on the bridged VLANs are learned by watching DHCP on the uplink, so a newly connected device shows them after its next lease renewal.
     Phones without a hostname (most iPhones and recent Pixels) need a name from you. Private MACs are per network, so the same phone can need naming once per SSID.</p>
+{/if}
+
+{#if sel}
+  <ClientDetail dev={sel} busy={busy === sel.mac}
+    on:close={() => (selected = '')}
+    on:rename={(e) => sel && renameDevice(sel, e.detail)}
+    on:kick={() => sel?.online && kick(sel.online)}
+    on:block={() => sel?.online && block(sel.online)}
+    on:forget={() => sel && forget(sel)} />
 {/if}
 
 <style>
@@ -207,6 +314,22 @@
     .ct td.c-band, .ct th.c-band { display: block; grid-area: band; width: auto; }
     .ct td.c-sig { display: block; grid-area: sig; width: auto; }
     .ct td.c-act { display: block; grid-area: act; width: auto; }
+  }
+
+  .cnt { margin-left: 4px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .seg button.active .cnt { color: inherit; opacity: .75; }
+  .rowlink { cursor: pointer; }
+  .vend { font-family: var(--font-body); overflow: hidden; text-overflow: ellipsis; }
+  .nm { font-weight: 500; }
+  tr.offline .nm { font-weight: 400; }
+  .a-st { width: 130px; } .a-net { width: 230px; } .a-ip { width: 130px; } .a-first { width: 120px; } .a-act { width: 90px; text-align: right; }
+  @container (max-width: 980px) { .a-first { display: none; } }
+  @container (max-width: 860px) { .a-ip { display: none; } }
+  @container (max-width: 700px) { .a-net { display: none; } }
+  @container (max-width: 660px) {
+    .at tr { grid-template-areas: "dev dev act" "st st act" !important; }
+    .at td.a-st { display: block; grid-area: st; width: auto; }
+    .at td.a-act { display: block; grid-area: act; width: auto; }
   }
 
   .sub2 { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }

@@ -58,6 +58,18 @@
         ],
         "clientnames": [
           "dump"
+        ],
+        "apmon": [
+          "history",
+          "client",
+          "seen",
+          "events",
+          "led",
+          "lldp",
+          "channels"
+        ],
+        "rpc-sys": [
+          "packagelist"
         ]
       },
       "uci": [
@@ -83,6 +95,9 @@
           "read"
         ],
         "/etc/apk/repositories.d/untangled.list": [
+          "read"
+        ],
+        "/etc/dropbear/authorized_keys": [
           "read"
         ]
       },
@@ -141,6 +156,11 @@
         ],
         "hostapd.*": [
           "del_client"
+        ],
+        "apmon": [
+          "forget",
+          "led_set",
+          "locate"
         ]
       },
       "uci": [
@@ -299,6 +319,18 @@
         ],
         "/usr/bin/apk add --upgrade untangled-mesh": [
           "exec"
+        ],
+        "/etc/dropbear/authorized_keys": [
+          "write"
+        ],
+        "/bin/traceroute -n -w 2 -q 1 -m 20 [!-]*": [
+          "exec"
+        ],
+        "/usr/bin/traceroute -n -w 2 -q 1 -m 20 [!-]*": [
+          "exec"
+        ],
+        "/usr/bin/nslookup [!-]*": [
+          "exec"
         ]
       },
       "cgi-io": {
@@ -358,6 +390,15 @@
         ],
         "clientnames": [
           "dump"
+        ],
+        "apmon": [
+          "history",
+          "client",
+          "seen",
+          "events",
+          "led",
+          "lldp",
+          "channels"
         ]
       },
       "uci": [

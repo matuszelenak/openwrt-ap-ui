@@ -4,6 +4,39 @@
   import { firmwareInfo, uploadFirmware, testFirmware, flashFirmware, cleanFirmware, downloadBackup, restoreBackup, type FwInfo } from '../lib/firmware';
   import { formatBytes } from '../lib/net';
   import { toast } from '../lib/toast';
+  import { currentRelease, checkUpdate, buildImage, fetchImage, type Release, type UpdateCheck } from '../lib/asu';
+
+  // ---- update check (OpenWrt's Attended Sysupgrade server, from the browser)
+  let rel: Release | null = null;
+  let upd: UpdateCheck | null = null;
+  let updState: 'idle' | 'checking' | 'building' | 'downloading' = 'idle';
+  let updMsg = '';
+  let updErr = '';
+  let abort: AbortController | null = null;
+  async function check() {
+    updState = 'checking'; updErr = ''; upd = null;
+    try { rel ??= await currentRelease(); upd = await checkUpdate(rel); }
+    catch (e) { updErr = `Could not reach the update server: ${(e as Error).message}. This check runs in your browser, so the computer you are on needs internet access.`; }
+    finally { updState = 'idle'; }
+  }
+  async function getUpdate() {
+    if (!rel || !upd?.update) return;
+    if (!confirm(`Ask the OpenWrt build server for ${upd.update} with this AP's packages?\n\nThis sends the model (${rel.profile}) and the list of installed packages to sysupgrade.openwrt.org.`)) return;
+    updErr = ''; abort = new AbortController();
+    try {
+      updState = 'building'; updMsg = 'Asking the build server…';
+      const img = await buildImage(rel, upd.update, (m) => (updMsg = m), abort.signal);
+      updState = 'downloading'; updMsg = `Downloading ${img.name}…`;
+      file = await fetchImage(img, abort.signal);
+      sizeStr = formatBytes(file.size);
+      updState = 'idle'; updMsg = '';
+      toast('Image downloaded. Verifying it on the device…');
+      await uploadAndCheck();
+    } catch (e) {
+      updState = 'idle'; updMsg = '';
+      if ((e as Error).name !== 'AbortError' && (e as Error).message !== 'cancelled') updErr = `Could not get the image: ${(e as Error).message}`;
+    } finally { abort = null; }
+  }
 
   let info: FwInfo | null = null;
   let loading = true;
@@ -94,6 +127,25 @@
     <div class="panel-b">
       <div class="kv"><span class="l">Model</span><span class="r">{info?.model}</span></div>
       <div class="kv"><span class="l">Firmware</span><span class="r">{info?.firmware}</span></div>
+      <div class="upd">
+        {#if updState === 'building' || updState === 'downloading'}
+          <span class="hint">{updMsg}</span>
+          <button class="btn sm" on:click={() => abort?.abort()}>Cancel</button>
+        {:else}
+          {#if upd && !upd.comparable}
+            <span class="hint">This is a development build ({upd.current}), which has no release to compare against.</span>
+          {:else if upd?.update}
+            <span><b>OpenWrt {upd.update} is available.</b> <span class="hint">You have {upd.current}.</span></span>
+            <button class="btn primary sm" on:click={getUpdate}>Get the image</button>
+          {:else if upd}
+            <span style="color:var(--good)">Up to date: {upd.current} is the newest {upd.current.split('.').slice(0, 2).join('.')} release.</span>
+          {/if}
+          <button class="btn sm" on:click={check} disabled={updState === 'checking'}>{updState === 'checking' ? 'Checking…' : upd ? 'Check again' : 'Check for updates'}</button>
+        {/if}
+      </div>
+      {#if upd?.nextSeries}<p class="hint" style="margin:8px 0 0">A newer series, OpenWrt {upd.nextSeries}, also exists. Moving to a new series can rename packages, so do that with <span class="mono">owut upgrade</span> on the device or an image from the firmware selector.</p>{/if}
+      {#if upd?.update && updState === 'idle'}<p class="hint" style="margin:8px 0 0">“Get the image” has OpenWrt's build server make {upd.update} with the packages installed here, downloads it to this browser, and verifies it on the device. Nothing is flashed until you press “Flash now” below.</p>{/if}
+      {#if updErr}<p style="margin:8px 0 0;color:var(--crit)">{updErr}</p>{/if}
     </div>
   </div>
 
@@ -147,3 +199,8 @@
   </div></div>
   <details class="adv" style="max-width:720px"><summary>Advanced details</summary><div class="advb">Uploads to <span class="mono">/tmp/firmware.img</span> via <span class="mono">cgi-io</span>, validates with <span class="mono">rpc-sys upgrade_test</span>, then runs <span class="mono">rpc-sys upgrade_start</span> (<span class="mono">sysupgrade</span>). Needs the <span class="mono">rpcd-mod-rpcsys</span> and <span class="mono">cgi-io</span> packages.</div></details>
 {/if}
+
+<style>
+  .upd { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .upd > span:first-child { margin-right: auto; }
+</style>

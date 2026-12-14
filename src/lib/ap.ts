@@ -4,6 +4,7 @@
 // An AP has several wifi-iface sections per radio (one per SSID), each bridged
 // into a network interface (often a VLAN with no IP). Upstream's screens assume
 // one SSID per radio plus a guest network; this module models the AP layout.
+import type { ChanInfo } from './apmon';
 import { call, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback } from './ubus';
 import { wirelessStatus } from './net';
 
@@ -447,18 +448,28 @@ export async function deleteSsid(s: Ssid, snap: ApSnapshot): Promise<void> {
 
 export interface ChannelOpt { v: string; label: string; }
 
-/** Channels the regulatory domain allows on this radio (iwinfo freqlist), or a static fallback. */
-export async function channelOptions(r: Radio): Promise<ChannelOpt[]> {
+/** Channels the regulatory domain allows on this radio. `info` (the kernel's
+ *  own list, from the apmon service) is preferred; without it this falls back
+ *  to iwinfo's freqlist, then to a static list. */
+export async function channelOptions(r: Radio, info?: ChanInfo[]): Promise<ChannelOpt[]> {
   const opts: ChannelOpt[] = [{ v: 'auto', label: 'Auto' }];
-  try {
-    const res = await call<any>('iwinfo', 'freqlist', { device: r.ifnames[0] || r.id });
-    for (const f of res?.results ?? []) {
-      if (f?.restricted) continue;
-      const ch = Number(f?.channel);
-      const dfs = r.band === '5' && ch >= 52 && ch <= 144;
-      opts.push({ v: String(ch), label: `${ch} (${f?.mhz} MHz)${dfs ? ' · DFS' : ''}` });
+  if (info?.length) {
+    for (const c of info) {
+      if (c.no_ir) continue;
+      const dfs = c.radar ? (c.state === 'unavailable' ? ' · DFS, blocked (radar seen)' : ' · DFS') : '';
+      opts.push({ v: String(c.channel), label: `${c.channel} (${c.mhz} MHz)${dfs}` });
     }
-  } catch { /* freqlist not allowed or unsupported: fall back below */ }
+  } else {
+    try {
+      const res = await call<any>('iwinfo', 'freqlist', { device: r.ifnames[0] || r.id });
+      for (const f of res?.results ?? []) {
+        if (f?.restricted) continue;
+        const ch = Number(f?.channel);
+        const dfs = r.band === '5' && ch >= 52 && ch <= 144;
+        opts.push({ v: String(ch), label: `${ch} (${f?.mhz} MHz)${dfs ? ' · DFS' : ''}` });
+      }
+    } catch { /* freqlist not allowed or unsupported: fall back below */ }
+  }
   if (opts.length === 1) {
     const base = r.band === '5' ? [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 149, 153, 157, 161]
       : r.band === '6' ? [1, 5, 9, 13, 17, 21, 25, 29, 33, 37]
@@ -519,6 +530,9 @@ export interface ApClient {
   txDesc: string;          // e.g. "HE-MCS 9 · 2SS"
   rxBytes: number;
   txBytes: number;
+  txPackets: number;       // frames sent to the device since it connected
+  txRetries: number;       // of those, how many needed a retry
+  txFailed: number;        // and how many were given up on
   ip: string;              // from the AP's neighbour table, else learned from DHCP
   randomMac: boolean;      // locally administered address (phone privacy MACs)
   alias: string;           // name the user gave it ('' = none)
@@ -526,6 +540,16 @@ export interface ApClient {
   hostname: string;        // name the device announced in DHCP ('' = unknown)
   vendor: string;          // DHCP vendor class, e.g. "android-dhcp-15"
   name: string;            // what to show: alias, else hostname, else ''
+}
+
+/** A device the AP knows about, connected or not (Clients page, detail panel). */
+export interface KnownDevice {
+  mac: string;               // upper case
+  name: string; alias: string; aliasId: string | null;
+  hostname: string; dhcpVendor: string; vendor: string; ip: string;
+  random: boolean;
+  online: ApClient | null;
+  first?: number; last?: number; ssid?: string; band?: Band;
 }
 
 // ---------------------------------------------------------------------------
@@ -622,6 +646,9 @@ export async function loadClients(snap: ApSnapshot): Promise<ApClient[]> {
               txDesc: rateDesc(c.tx),
               rxBytes: Number(c.rx?.bytes) || 0,
               txBytes: Number(c.tx?.bytes) || 0,
+              txPackets: Number(c.tx?.packets) || 0,
+              txRetries: Number(c.tx?.retries) || 0,
+              txFailed: Number(c.tx?.failed) || 0,
               ip: ipOf(mac),
               randomMac: isRandomMac(mac),
               ...names(mac)
@@ -641,6 +668,7 @@ export async function loadClients(snap: ApSnapshot): Promise<ApClient[]> {
                 txKbps: c?.rate?.tx != null ? c.rate.tx / 100 : null,
                 txMhz: null, txDesc: '',
                 rxBytes: Number(c?.bytes?.rx) || 0, txBytes: Number(c?.bytes?.tx) || 0,
+                txPackets: Number(c?.packets?.tx) || 0, txRetries: 0, txFailed: 0,
                 ip: ipOf(MAC), randomMac: isRandomMac(MAC),
                 ...names(MAC)
               };

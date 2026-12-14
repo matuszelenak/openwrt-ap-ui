@@ -1,0 +1,496 @@
+#!/usr/bin/ucode -S
+// apmon: the access point's memory. rpcd can only answer "what is true right
+// now"; this keeps what the UI needs over time and does the few privileged
+// things a session should not get raw access to.
+//
+//   ubus call apmon history                 24 h of clients / throughput / air busy, one sample a minute
+//   ubus call apmon client '{"mac":".."}'   4 h of signal, rates and traffic for one device, plus its events
+//   ubus call apmon seen                    every device ever associated: first/last seen, last SSID and band
+//   ubus call apmon forget '{"mac":".."}'   drop a device from that table
+//   ubus call apmon events '{"limit":200}'  connects, disconnects, wrong passwords, radar and channel changes
+//   ubus call apmon led / led_set / locate  status LED state, on/off (kept across reboots), blink to find the AP
+//   ubus call apmon lldp                    what the uplink switch announces about itself (needs lldpd)
+//   ubus call apmon channels                usable channels per phy and the radar-check state of the DFS ones
+//
+// History lives in RAM (/tmp/apmon.json keeps it across a service restart).
+// Known devices and the latest events go to flash (/etc/apmon.json), written
+// at most every FLUSH hours and on shutdown.
+
+'use strict';
+
+import * as ubus from 'ubus';
+import * as uloop from 'uloop';
+import * as fs from 'fs';
+import { cursor } from 'uci';
+
+const RUN = '/tmp/apmon.json';
+const KEEP = '/etc/apmon.json';
+const STEP = 60;                 // seconds between samples
+const POINTS = 1440;             // 24 h
+const CLIENT_POINTS = 240;       // 4 h per device
+const MAX_EVENTS = 1000;
+const KEEP_EVENTS = 300;
+const MAX_SEEN = 1024;
+const EVENT_POLL = 10 * 1000;
+const RUN_SAVE = 10 * 60 * 1000;
+const FLUSH = 6 * 60 * 60 * 1000;
+const BANDS = { '2g': '24', '5g': '5', '6g': '6' };
+
+let hist = { t: [], cols: {} };  // cols: c_<band> clients, b_<band> busy %, rx/tx bytes per second on the uplink
+let clients = {};                // mac -> { t, sig, rxr, txr, rxb, txb, last }
+let seen = {};                   // mac -> { first, last, ssid, band }
+let events = [];                 // oldest first
+let lastTs = 0;                  // newest log timestamp already turned into events
+let ifaces = {};                 // ifname -> { ssid, band, radio }
+let prev = { t: 0, up: null, survey: {} };
+
+function load(path) { return json(fs.readfile(path) ?? 'null'); }
+function store(path, v) {
+	let tmp = path + '.tmp';
+	return fs.writefile(tmp, sprintf('%J', v)) != null && fs.rename(tmp, path);
+}
+
+let st = load(RUN);
+if (st) {
+	hist = st.hist ?? hist; clients = st.clients ?? {}; seen = st.seen ?? {};
+	events = st.events ?? []; lastTs = st.lastTs ?? 0;
+} else if ((st = load(KEEP))) {
+	seen = st.seen ?? {}; events = st.events ?? []; lastTs = st.lastTs ?? 0;
+}
+st = null;
+
+uloop.init();
+let conn = ubus.connect();
+if (!conn) {
+	warn('apmon: cannot connect to ubus\n');
+	exit(1);
+}
+
+// ---------------------------------------------------------------- sampling
+
+function refreshIfaces() {
+	let ws = conn.call('network.wireless', 'status') ?? {};
+	let out = {};
+	for (let radio, r in ws) {
+		let band = BANDS[r?.config?.band] ?? '?';
+		for (let i in (r?.interfaces ?? []))
+			if (i?.ifname && i?.config?.mode == 'ap')
+				out[i.ifname] = { ssid: i.config.ssid ?? '', band, radio };
+	}
+	if (length(out))
+		ifaces = out;
+}
+
+function pushCol(name, v, n) {
+	let c = hist.cols[name];
+	if (!c) {
+		// a column that appears later is padded so every column lines up with t
+		c = hist.cols[name] = [];
+		for (let i = 0; i < n; i++) push(c, null);
+	}
+	push(c, v);
+}
+
+function uplinkBytes() {
+	let devs = conn.call('network.device', 'status') ?? {};
+	let rx = 0, tx = 0, n = 0;
+	for (let name, d in devs) {
+		if (d?.type != 'bridge') continue;
+		for (let m in (d['bridge-members'] ?? [])) {
+			if (ifaces[m] || match(m, /^(phy|wlan|ath|mesh)/)) continue;
+			let s = devs[m]?.statistics;
+			if (!s) continue;
+			rx += s.rx_bytes; tx += s.tx_bytes; n++;
+		}
+		break;
+	}
+	return n ? { rx, tx } : null;
+}
+
+function sample() {
+	uloop.timer(STEP * 1000, sample);
+	let now = time();
+	refreshIfaces();
+
+	// The clock jumped (NTP after boot): what was sampled before is misdated.
+	if (prev.t && (now - prev.t > 10 * STEP || now < prev.t)) {
+		hist = { t: [], cols: {} };
+		clients = {};
+		prev = { t: 0, up: null, survey: {} };
+	}
+	let dt = prev.t ? now - prev.t : 0;
+	let n = length(hist.t);
+	let row = {};
+	let radios = {};
+
+	for (let ifname, i in ifaces) {
+		radios[i.radio] ??= { band: i.band, ifname };
+		row['c_' + i.band] ??= 0;
+		let res = conn.call('iwinfo', 'assoclist', { device: ifname })?.results ?? [];
+		for (let c in res) {
+			let mac = lc(c.mac ?? '');
+			if (length(mac) != 17) continue;
+			row['c_' + i.band]++;
+
+			let s = seen[mac] ??= { first: now };
+			s.last = now; s.ssid = i.ssid; s.band = i.band;
+
+			let h = clients[mac] ??= { t: [], sig: [], rxr: [], txr: [], rxb: [], txb: [] };
+			let rxb = c.rx?.bytes ?? 0, txb = c.tx?.bytes ?? 0;
+			let same = h.last && h.last.ifname == ifname && dt > 0 && rxb >= h.last.rxb && txb >= h.last.txb;
+			push(h.t, now);
+			push(h.sig, c.signal || null);
+			push(h.rxr, c.rx?.rate ?? null);
+			push(h.txr, c.tx?.rate ?? null);
+			push(h.rxb, same ? int((rxb - h.last.rxb) / dt) : null);   // bytes/s from the device
+			push(h.txb, same ? int((txb - h.last.txb) / dt) : null);   // bytes/s to the device
+			h.last = { ifname, rxb, txb };
+			while (length(h.t) > CLIENT_POINTS)
+				for (let k in ['t', 'sig', 'rxr', 'txr', 'rxb', 'txb']) shift(h[k]);
+		}
+	}
+
+	// Air busy on the channel in use: the survey counters are cumulative.
+	let survey = {};
+	for (let radio, r in radios) {
+		let mhz = conn.call('iwinfo', 'info', { device: r.ifname })?.frequency;
+		let cur = null;
+		for (let p in (conn.call('iwinfo', 'survey', { device: r.ifname })?.results ?? []))
+			if (p.mhz == mhz) { cur = p; break; }
+		let busy = null, was = prev.survey[radio];
+		if (cur && was && was.mhz == cur.mhz) {
+			let act = cur.active_time - was.active_time, b = cur.busy_time - was.busy_time;
+			if (act > 0 && b >= 0 && b <= act * 1.05)
+				busy = min(100, int(b * 100 / act + 0.5));
+		}
+		if (cur) survey[radio] = { mhz: cur.mhz, active_time: cur.active_time, busy_time: cur.busy_time };
+		row['b_' + r.band] = busy;
+	}
+
+	let up = uplinkBytes();
+	row.rx = null; row.tx = null;
+	if (up && prev.up && dt > 0 && up.rx >= prev.up.rx && up.tx >= prev.up.tx) {
+		row.rx = int((up.rx - prev.up.rx) / dt);
+		row.tx = int((up.tx - prev.up.tx) / dt);
+	}
+	prev = { t: now, up, survey };
+
+	push(hist.t, now);
+	for (let k, v in row) pushCol(k, v, n);
+	for (let k, c in hist.cols)
+		if (length(c) < n + 1) push(c, null);
+	while (length(hist.t) > POINTS) {
+		shift(hist.t);
+		for (let k, c in hist.cols) shift(c);
+	}
+
+	// Forget the per-device samples of devices gone for a day.
+	for (let mac in keys(clients)) {
+		let t = clients[mac].t;
+		if (now - t[length(t) - 1] > 86400) delete clients[mac];
+	}
+}
+
+// ------------------------------------------------------------------ events
+
+const STA_EVENTS = {
+	'AP-STA-CONNECTED': 'connect',
+	'AP-STA-DISCONNECTED': 'disconnect',
+	'AP-STA-POSSIBLE-PSK-MISMATCH': 'badkey'
+};
+const RADIO_EVENTS = {
+	'DFS-RADAR-DETECTED': 'radar',
+	'DFS-NEW-CHANNEL': 'channel',
+	'DFS-CAC-START': 'cac-start',
+	'DFS-CAC-COMPLETED': 'cac-done',
+	'AP-CSA-FINISHED': 'channel',
+	'ACS-COMPLETED': 'channel',
+	'AP-ENABLED': 'up',
+	'AP-DISABLED': 'down'
+};
+
+function addEvent(e) {
+	// Fold repeats: a wrong password is retried within seconds, and a Wi-Fi
+	// restart reports every interface.
+	for (let i = length(events) - 1; i >= 0 && i >= length(events) - 12; i--) {
+		let o = events[i];
+		if (e.t - o.t > 30) break;
+		if (o.type != e.type) continue;
+		if (e.mac ? (o.mac == e.mac && e.type == 'badkey') : (o.band == e.band && e.type != 'channel')) {
+			o.n = (o.n ?? 1) + 1;
+			o.t = e.t;
+			return;
+		}
+	}
+	push(events, e);
+	while (length(events) > MAX_EVENTS) shift(events);
+}
+
+function pollEvents() {
+	uloop.timer(EVENT_POLL, pollEvents);
+	let p = fs.popen('logread -t -e hostapd 2>/dev/null', 'r');
+	if (!p) return;
+	let text = p.read('all') ?? '';
+	p.close();
+	let newest = lastTs;
+	for (let line in split(text, '\n')) {
+		let m = match(line, /\[([0-9]+)\.([0-9]+)\] [a-z0-9.]+ hostapd: ([^: ]+): ([A-Z][A-Z0-9-]+) ?(.*)$/);
+		if (!m) continue;
+		let ts = +m[1] + (+m[2]) / 1000;
+		if (ts <= lastTs) continue;
+		if (ts > newest) newest = ts;
+		let ifname = m[3], what = m[4], rest = m[5];
+		let i = ifaces[ifname] ?? {};
+		let e = { t: +m[1], ifname, ssid: i.ssid, band: i.band };
+		if (STA_EVENTS[what]) {
+			let mac = match(rest, /^([0-9a-f]{2}(:[0-9a-f]{2}){5})/);
+			if (!mac) continue;
+			e.type = STA_EVENTS[what];
+			e.mac = mac[1];
+		} else if (RADIO_EVENTS[what]) {
+			e.type = RADIO_EVENTS[what];
+			let f = match(rest, /freq=([0-9]+)/);
+			let ch = match(rest, /chan(nel)?=([0-9]+)/);
+			if (f) e.mhz = +f[1];
+			if (ch) e.channel = +ch[2];
+			delete e.ssid;
+		} else continue;
+		addEvent(e);
+	}
+	lastTs = newest;
+}
+
+// --------------------------------------------------------------------- LED
+
+const LED_DIR = '/sys/class/leds';
+let locating = null;
+
+function ledNames() {
+	return sort(filter(fs.lsdir(LED_DIR) ?? [], (n) => !match(n, /^(mt76|phy|ath|wlan|mmc|rt2)/)));
+}
+function ledWrite(name, attr, v) {
+	let f = fs.open(`${LED_DIR}/${name}/${attr}`, 'w');
+	if (!f) return false;
+	f.write(v);
+	f.close();
+	return true;
+}
+function ledBrightness(name) { return +trim(fs.readfile(`${LED_DIR}/${name}/brightness`) ?? '0'); }
+
+// "Off" is kept as system.led sections, which /etc/init.d/led applies at boot.
+function ledSections(c) {
+	let out = [];
+	c.foreach('system', 'led', (s) => { if (index(s['.name'], 'apmon_led') == 0) push(out, s['.name']); });
+	return out;
+}
+function ledIsOn() { return !length(ledSections(cursor())); }
+
+function ledApply() {
+	if (ledIsOn()) {
+		for (let n in ledNames()) { ledWrite(n, 'trigger', 'none'); ledWrite(n, 'brightness', '0'); }
+		// the board's "running" LED, the way the boot scripts leave it
+		system(['/bin/sh', '-c', '. /etc/diag.sh; set_state done'], 5000);
+	} else {
+		for (let n in ledNames()) { ledWrite(n, 'trigger', 'none'); ledWrite(n, 'brightness', '0'); }
+	}
+}
+
+function ledSet(on) {
+	let c = cursor();
+	for (let s in ledSections(c)) c.delete('system', s);
+	if (!on) {
+		let i = 0;
+		for (let n in ledNames()) {
+			let s = `apmon_led${i++}`;
+			c.set('system', s, 'led');
+			c.set('system', s, 'name', `off ${n}`);
+			c.set('system', s, 'sysfs', n);
+			c.set('system', s, 'trigger', 'none');
+			c.set('system', s, 'default', '0');
+		}
+	}
+	c.commit('system');
+	if (!locating) ledApply();
+}
+
+function ledState() {
+	return {
+		on: ledIsOn(),
+		locating: !!locating,
+		leds: map(ledNames(), (n) => ({ name: n, brightness: ledBrightness(n) }))
+	};
+}
+
+function locate(seconds) {
+	let names = ledNames();
+	if (!length(names)) return;
+	let left = int(max(1, min(300, seconds)) * 1000 / 250);
+	let phase = 0;
+	for (let n in names) ledWrite(n, 'trigger', 'none');
+	let tick;
+	tick = function() {
+		if (!locating) return;               // cancelled
+		if (left-- <= 0) { locating = null; ledApply(); return; }
+		phase = (phase + 1) % (2 * length(names));
+		for (let i = 0; i < length(names); i++)
+			ledWrite(names[i], 'brightness', (phase == 2 * i) ? '255' : '0');
+		locating = uloop.timer(250, tick);
+	};
+	locating = uloop.timer(1, tick);
+}
+
+// ------------------------------------------------------------- LLDP and DFS
+
+function first(v) { return type(v) == 'array' ? v[0] : v; }
+function val(v) { v = first(v); return type(v) == 'object' ? (v.value ?? null) : v; }
+
+function lldp() {
+	let p = fs.popen('lldpcli -f json0 show neighbors 2>/dev/null', 'r');
+	if (!p) return { installed: false, neighbors: [] };
+	let text = p.read('all') ?? '';
+	let code = p.close();
+	let data = length(text) ? json(text) : null;
+	if (!data) return { installed: code == 0, neighbors: [] };
+	let out = [];
+	for (let i in (first(data.lldp)?.interface ?? [])) {
+		let ch = first(i.chassis) ?? {}, port = first(i.port) ?? {};
+		push(out, {
+			local: i.name,
+			via: i.via,
+			age: i.age,
+			name: val(ch.name),
+			descr: val(ch.descr),
+			chassis_id: val(ch.id),
+			mgmt_ip: val(ch['mgmt-ip']),
+			port_id: val(port.id),
+			port_descr: val(port.descr),
+			vlans: map(i.vlan ?? [], (v) => ({ id: +v['vlan-id'], pvid: !!v.pvid, name: v.value ?? null }))
+		});
+	}
+	return { installed: true, neighbors: out };
+}
+
+// Every usable channel per phy, as the kernel's regulatory code sees it
+// (iwinfo's freqlist flags are unreliable), with the radar-check state of
+// the DFS ones.
+function channels() {
+	let out = {};
+	for (let phy in (fs.lsdir('/sys/class/ieee80211') ?? [])) {
+		let p = fs.popen(`iw phy ${phy} channels 2>/dev/null`, 'r');
+		if (!p) continue;
+		let chans = [], cur = null;
+		for (let line in split(p.read('all') ?? '', '\n')) {
+			let m = match(line, /^\s*\* ([0-9]+)(\.[0-9]+)? MHz \[([0-9]+)\](.*)$/);
+			if (m) {
+				cur = { mhz: +m[1], channel: +m[3], disabled: index(m[4], 'disabled') >= 0, radar: false, no_ir: false };
+				push(chans, cur);
+			} else if (!cur) {
+				continue;
+			} else if (index(line, 'Radar detection') >= 0) {
+				cur.radar = true;
+			} else if (index(line, 'No IR') >= 0) {
+				cur.no_ir = true;
+			} else if ((m = match(line, /Maximum TX power: ([0-9.]+) dBm/))) {
+				cur.txpower = +m[1];
+			} else if ((m = match(line, /DFS state: ([a-z]+)( \(for ([0-9]+) sec\))?/))) {
+				cur.state = m[1];
+				if (m[3]) cur.since = +m[3];
+			} else if ((m = match(line, /DFS CAC time: ([0-9]+) ms/))) {
+				cur.cac = int(+m[1] / 1000);
+			}
+		}
+		p.close();
+		out[phy] = filter(chans, (c) => !c.disabled);
+	}
+	return out;
+}
+
+// -------------------------------------------------------------------- ubus
+
+// uhttpd's /ubus endpoint adds ubus_rpc_session to every call, and ucode
+// rejects arguments a method does not declare.
+const S = { ubus_rpc_session: '' };
+const macOf = (req) => lc(req.args?.mac ?? '');
+
+conn.publish('apmon', {
+	history: {
+		call: () => ({ step: STEP, now: time(), t: hist.t, cols: hist.cols }),
+		args: S
+	},
+	client: {
+		call: (req) => {
+			let mac = macOf(req);
+			let h = clients[mac];
+			return {
+				step: STEP, now: time(),
+				seen: seen[mac] ?? null,
+				samples: h ? { t: h.t, sig: h.sig, rxr: h.rxr, txr: h.txr, rxb: h.rxb, txb: h.txb } : null,
+				events: filter(events, (e) => e.mac == mac)
+			};
+		},
+		args: { ...S, mac: '' }
+	},
+	seen: { call: () => ({ now: time(), devices: seen }), args: S },
+	forget: {
+		call: (req) => {
+			let mac = macOf(req);
+			delete seen[mac];
+			delete clients[mac];
+			return {};
+		},
+		args: { ...S, mac: '' }
+	},
+	events: {
+		call: (req) => {
+			let limit = +(req.args?.limit ?? 0) || 200;
+			let n = length(events);
+			return { now: time(), total: n, events: reverse(slice(events, max(0, n - limit))) };
+		},
+		args: { ...S, limit: 0 }
+	},
+	led: { call: ledState, args: S },
+	led_set: {
+		call: (req) => { ledSet(!!req.args?.on); return ledState(); },
+		args: { ...S, on: true }
+	},
+	locate: {
+		call: (req) => {
+			let secs = +(req.args?.seconds ?? 0);
+			if (secs <= 0) { if (locating) { locating.cancel(); locating = null; ledApply(); } }
+			else { if (locating) locating.cancel(); locate(secs); }
+			return ledState();
+		},
+		args: { ...S, seconds: 0 }
+	},
+	lldp: { call: lldp, args: S },
+	channels: { call: channels, args: S }
+});
+
+// ------------------------------------------------------------- persistence
+
+function saveRun() {
+	store(RUN, { hist, clients, seen, events, lastTs });
+}
+function saveKeep() {
+	let macs = sort(keys(seen), (a, b) => (seen[b].last ?? 0) - (seen[a].last ?? 0));
+	for (let i = MAX_SEEN; i < length(macs); i++) delete seen[macs[i]];
+	let n = length(events);
+	store(KEEP, { seen, events: slice(events, max(0, n - KEEP_EVENTS)), lastTs });
+}
+function runTimer() { saveRun(); uloop.timer(RUN_SAVE, runTimer); }
+function keepTimer() { saveKeep(); uloop.timer(FLUSH, keepTimer); }
+
+refreshIfaces();
+uloop.timer(1000, sample);
+uloop.timer(3000, pollEvents);
+uloop.timer(RUN_SAVE, runTimer);
+uloop.timer(FLUSH, keepTimer);
+
+// procd stops us with SIGTERM: write everything out first.
+for (let sig in ['SIGTERM', 'SIGINT'])
+	uloop.signal(sig, () => uloop.end());
+
+uloop.run();
+if (locating) { locating = null; ledApply(); }
+saveRun();
+saveKeep();

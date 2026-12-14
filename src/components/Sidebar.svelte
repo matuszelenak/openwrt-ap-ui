@@ -7,8 +7,8 @@
   export let open: boolean = false;
   export let onNavigate: () => void = () => {};
 
-  // UniFi-style sidebar: the access-point pages at the top, everything else
-  // (system pages, plugins) pinned to the bottom. Full width with labels, or
+  // UniFi-style sidebar: what the AP does at the top, the device's own
+  // settings pinned to the bottom. Full width with labels, or
   // collapsed to an icon rail where the labels become tooltips. On phones it
   // is a drawer and always shows labels.
   $: groups = buildNav(nav, $plugins);
@@ -20,8 +20,8 @@
 </script>
 
 <nav class="sidebar" class:open aria-label="Main navigation">
-  {#each groups as group, gi}
-    <div class="nav-sec" class:bottom={gi === 1}>
+  {#each groups as group}
+    <div class="nav-sec" class:bottom={group.bottom}>
       <div class="nav-label">{group.label}</div>
       {#each group.items as item}
         <button class="nav-item" class:active={$route === item.id} on:click={() => navigate(item.id)} aria-label={item.label}>

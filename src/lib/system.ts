@@ -120,3 +120,64 @@ export const TIMEZONES: { zonename: string; timezone: string }[] = [
   { zonename: 'America/New_York', timezone: 'EST5EDT,M3.2.0,M11.1.0' },
   { zonename: 'America/Los_Angeles', timezone: 'PST8PDT,M3.2.0,M11.1.0' }
 ];
+
+// ---- SSH access (dropbear) ---------------------------------------------------
+const KEYS_PATH = '/etc/dropbear/authorized_keys';
+const KEY_RE = /(?:^|\s)((?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-[a-z0-9-]+@openssh\.com))\s+([A-Za-z0-9+/]+={0,3})(?:\s+(.*))?$/;
+
+export interface SshKey { line: string; type: string; comment: string; blob: string; }
+
+export function parseSshKey(line: string): SshKey | null {
+  const m = line.trim().match(KEY_RE);
+  return m ? { line: line.trim(), type: m[1].replace(/^ssh-/, '').replace(/^ecdsa-sha2-/, 'ecdsa '), blob: m[2], comment: (m[3] ?? '').trim() } : null;
+}
+
+/** "SHA256:…" like `ssh-keygen -l`, or '' when the browser cannot hash (plain HTTP). */
+export async function sshFingerprint(k: SshKey): Promise<string> {
+  try {
+    const raw = Uint8Array.from(atob(k.blob), (c) => c.charCodeAt(0));
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
+    return 'SHA256:' + btoa(String.fromCharCode(...hash)).replace(/=+$/, '');
+  } catch { return ''; }
+}
+
+/** The keys file: recognised keys, plus any other lines (comments) kept as they are. */
+export async function loadSshKeys(): Promise<{ keys: SshKey[]; other: string[] }> {
+  let text = '';
+  try {
+    const r = await call<any>('file', 'read', { path: KEYS_PATH });
+    text = typeof r?.data === 'string' ? r.data : '';
+  } catch (e) {
+    if (!(e instanceof UbusError && e.code === 4)) throw e;   // 4 = no such file yet
+  }
+  const keys: SshKey[] = [], other: string[] = [];
+  for (const l of text.split('\n')) {
+    if (!l.trim()) continue;
+    const k = l.trim().startsWith('#') ? null : parseSshKey(l);
+    if (k) keys.push(k); else other.push(l);
+  }
+  return { keys, other };
+}
+
+export async function saveSshKeys(keys: SshKey[], other: string[]): Promise<void> {
+  const data = [...other, ...keys.map((k) => k.line)].join('\n') + '\n';
+  await call('file', 'write', { path: KEYS_PATH, data, mode: 0o600 });
+}
+
+export interface SshCfg { section: string; passwordAuth: boolean; port: string; }
+
+export async function loadSshCfg(): Promise<SshCfg | null> {
+  const r = await call<any>('uci', 'get', { config: 'dropbear' }).catch(() => null);
+  for (const [id, s] of Object.entries<any>(r?.values ?? {})) {
+    if (s?.['.type'] !== 'dropbear') continue;
+    const off = (v: unknown) => v === 'off' || v === '0' || v === 0 || v === false;
+    return { section: id, passwordAuth: !(off(s.PasswordAuth) && off(s.RootPasswordAuth)) && !off(s.PasswordAuth), port: String(s.Port ?? '22') };
+  }
+  return null;
+}
+
+export async function setSshPasswordAuth(section: string, on: boolean): Promise<void> {
+  const v = on ? 'on' : 'off';
+  await uciSet('dropbear', section, { PasswordAuth: v, RootPasswordAuth: v });
+  await uciApply();
+}

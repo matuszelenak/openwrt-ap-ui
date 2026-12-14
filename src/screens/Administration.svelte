@@ -4,8 +4,10 @@
   import {
     loadSystem, saveSystem, setPassword, reboot, TIMEZONES, type SysCfg,
     loadRebootSchedule, saveRebootSchedule, type RebootSchedule,
-    loadDefaultPage, setDefaultPage
+    loadDefaultPage, setDefaultPage,
+    loadSshKeys, saveSshKeys, parseSshKey, sshFingerprint, loadSshCfg, setSshPasswordAuth, type SshKey, type SshCfg
   } from '../lib/system';
+  import { loadLed, setLed, locate, type LedState } from '../lib/apmon';
   import { toast } from '../lib/toast';
 
   let cfg: SysCfg | null = null;
@@ -62,6 +64,71 @@
     finally { homeBusy = false; }
   }
 
+  // ---- status LED (apmon service)
+  let led: LedState | null = null;
+  let ledBusy = false;
+  let locTimer: ReturnType<typeof setTimeout> | undefined;
+  loadLed().then((l) => (led = l));
+  async function toggleLed(e: Event) {
+    const el = e.target as HTMLInputElement;
+    ledBusy = true;
+    try { led = await setLed(el.checked); toast(led.on ? 'Status LED on' : 'Status LED off'); }
+    catch { el.checked = !!led?.on; toast('Could not change the LED'); }
+    finally { ledBusy = false; }
+  }
+  async function doLocate() {
+    try {
+      led = await locate(led?.locating ? 0 : 30);
+      clearTimeout(locTimer);
+      if (led.locating) locTimer = setTimeout(() => loadLed().then((l) => (led = l)), 31000);
+    } catch { toast('Could not blink the LED'); }
+  }
+
+  // ---- SSH access
+  let keys: SshKey[] = [];
+  let keyOther: string[] = [];
+  let prints: Record<string, string> = {};
+  let ssh: SshCfg | null = null;
+  let sshErr = '';
+  let newKey = '';
+  let sshBusy = false;
+  async function loadSsh() {
+    try {
+      const k = await loadSshKeys();
+      keys = k.keys; keyOther = k.other; sshErr = '';
+      for (const key of keys) sshFingerprint(key).then((f) => (prints = { ...prints, [key.blob]: f }));
+    } catch { sshErr = 'Could not read the SSH keys.'; }
+    ssh = await loadSshCfg();
+  }
+  loadSsh();
+  async function addKey() {
+    const k = parseSshKey(newKey);
+    if (!k) { toast('That does not look like a public key. Paste the line from your .pub file.'); return; }
+    if (keys.some((x) => x.blob === k.blob)) { toast('That key is already on the list.'); return; }
+    sshBusy = true;
+    try { await saveSshKeys([...keys, k], keyOther); newKey = ''; toast('Key added'); await loadSsh(); }
+    catch (e) { toast(`Could not save the key: ${(e as Error).message}`); }
+    finally { sshBusy = false; }
+  }
+  async function removeKey(k: SshKey) {
+    const last = keys.length === 1;
+    if (last && ssh && !ssh.passwordAuth) { toast('This is the only key and password login is off: removing it would lock SSH. Turn password login on first.'); return; }
+    if (!confirm(`Remove the key “${k.comment || k.type}”?`)) return;
+    sshBusy = true;
+    try { await saveSshKeys(keys.filter((x) => x.blob !== k.blob), keyOther); toast('Key removed'); await loadSsh(); }
+    catch (e) { toast(`Could not remove the key: ${(e as Error).message}`); }
+    finally { sshBusy = false; }
+  }
+  async function togglePwAuth(e: Event) {
+    const el = e.target as HTMLInputElement;
+    if (!ssh) return;
+    if (!el.checked && !keys.length) { el.checked = true; toast('Add an SSH key first, or nobody could log in over SSH.'); return; }
+    sshBusy = true;
+    try { await setSshPasswordAuth(ssh.section, el.checked); ssh = { ...ssh, passwordAuth: el.checked }; toast(el.checked ? 'Password login over SSH allowed' : 'SSH now accepts keys only'); }
+    catch { el.checked = ssh.passwordAuth; toast('Could not change the SSH setting'); }
+    finally { sshBusy = false; }
+  }
+
   async function applySchedule() {
     schedBusy = true;
     try {
@@ -99,7 +166,7 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">System</div><h1>Administration</h1><p>Name, time, password, and power.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">System</div><h1>Administration</h1><p>Name, time, LED, access, and power.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading configuration…</div></div>
@@ -116,6 +183,18 @@
     </div>
   </div>
 
+  {#if led && led.leds.length}
+    <div class="panel" style="max-width:720px;margin-bottom:18px">
+      <div class="panel-h"><h2>Status LED</h2></div>
+      <div class="panel-b">
+        <div class="form-row"><div class="lbl">LED on<Help text="Turn the light on the access point off, for a bedroom for example. The setting survives a reboot; the LED still shows while the device starts up." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" checked={led.on} disabled={ledBusy} on:change={toggleLed} /><span class="track"></span><span class="knob"></span></label></div></div>
+        <div class="form-row"><div class="lbl">Find this AP<Help text="Blinks the LED for 30 seconds so you can tell which device this is." /></div>
+          <div class="ctl"><button class="btn" on:click={doLocate}>{led.locating ? 'Stop blinking' : 'Blink for 30 seconds'}</button></div></div>
+      </div>
+    </div>
+  {/if}
+
   <div class="panel" style="max-width:720px;margin-bottom:18px">
     <div class="panel-h"><h2>Default page</h2></div>
     <div class="panel-b">
@@ -131,6 +210,33 @@
       <div class="form-row"><div class="lbl">New password</div><div class="ctl"><input type="password" bind:value={pw1} /></div></div>
       <div class="form-row"><div class="lbl">Confirm</div><div class="ctl"><input type="password" bind:value={pw2} /></div></div>
       <div class="form-actions"><button class="btn primary" on:click={changePassword} disabled={busy || !pw1}>Change password</button></div>
+    </div>
+  </div>
+
+  <div class="panel" style="max-width:720px;margin-bottom:18px">
+    <div class="panel-h"><h2>SSH access</h2>{#if ssh}<span class="sub">port {ssh.port}</span>{/if}</div>
+    <div class="panel-b">
+      {#if sshErr}<p class="hint" style="color:var(--crit)">{sshErr}</p>{/if}
+      {#if keys.length}
+        <ul class="keys">
+          {#each keys as k (k.blob)}
+            <li>
+              <div class="kmain"><b>{k.comment || '(no comment)'}</b><span class="hint">{k.type}</span></div>
+              <div class="kfp mono hint">{prints[k.blob] || `…${k.blob.slice(-16)}`}</div>
+              <button class="btn sm ghost" style="color:var(--crit)" disabled={sshBusy} on:click={() => removeKey(k)}>Remove</button>
+            </li>
+          {/each}
+        </ul>
+      {:else if !sshErr}
+        <p class="hint" style="margin-top:0">No keys yet. With a key you can log in without typing the password.</p>
+      {/if}
+      <div class="form-row"><div class="lbl">Add a public key<Help text="Paste the single line from your public key file, for example ~/.ssh/id_ed25519.pub. Never paste a private key." /></div>
+        <div class="ctl" style="flex:1"><input type="text" class="mono" style="flex:1;min-width:0" placeholder="ssh-ed25519 AAAA… you@laptop" bind:value={newKey} on:keydown={(e) => e.key === 'Enter' && addKey()} />
+          <button class="btn" disabled={sshBusy || !newKey.trim()} on:click={addKey}>Add</button></div></div>
+      {#if ssh}
+        <div class="form-row"><div class="lbl">Allow password login<Help text="Off means SSH accepts keys only, which stops password guessing. This page keeps working with the password either way." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" checked={ssh.passwordAuth} disabled={sshBusy} on:change={togglePwAuth} /><span class="track"></span><span class="knob"></span></label></div></div>
+      {/if}
     </div>
   </div>
 
@@ -163,3 +269,13 @@
     </div>
   </div>
 {/if}
+
+<style>
+  .keys { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .keys li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main act" "fp act"; gap: 2px 12px; align-items: center; padding: 8px 12px; }
+  .keys li + li { border-top: 1px solid var(--line-soft); }
+  .kmain { grid-area: main; display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  .kmain b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kfp { grid-area: fp; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .keys button { grid-area: act; }
+</style>

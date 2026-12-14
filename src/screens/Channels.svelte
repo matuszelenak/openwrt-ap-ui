@@ -3,10 +3,12 @@
   import Help from '../components/Help.svelte';
   import InterferenceChart from '../components/InterferenceChart.svelte';
   import {
-    loadAp, survey, busyBetween, busyOfDwell, mhzToChannel, scan, signalBars, radioSpan, BAND_CLASS,
+    loadAp, survey, busyBetween, busyOfDwell, mhzToChannel, scan, signalBars, radioSpan, saveRadio, BAND_CLASS,
     type Radio, type SurveyPoint, type Neighbour
   } from '../lib/ap';
   import { toast } from '../lib/toast';
+  import { startRollbackConfirm } from '../lib/confirm';
+  import { loadChannels, phyOfRadio, type ChanInfo } from '../lib/apmon';
 
   let radios: Radio[] = [];
   let sel = 0;
@@ -23,8 +25,12 @@
   let scans: Record<string, ScanResult> = {};
   let scanning = '';
 
+  let chanInfo: Record<string, ChanInfo[]> = {};
+  let switching = false;
+
   async function load() {
     loading = true;
+    loadChannels().then((c) => (chanInfo = c));
     try {
       radios = (await loadAp()).radios.filter((r) => r.ifnames.length);
       error = radios.length ? '' : 'No running radio to measure.';
@@ -102,22 +108,38 @@
   let hl: string | null = null;
 
   // 2.4 GHz: suggest the quietest of the non-overlapping channels 1/6/11.
-  $: suggestion = ((): string => {
-    if (!r || r.band !== '24' || !res) return '';
+  $: best = ((): number | null => {
+    if (!r || r.band !== '24' || !res) return null;
     const score = (ch: number) =>
       res!.nets.filter((n) => Math.abs(n.channel - ch) < 5)
         .reduce((s, n) => s + Math.pow(10, (n.signal + 100) / 20) / (1 + Math.abs(n.channel - ch)), 0);
-    const best = [1, 6, 11].map((ch) => ({ ch, s: score(ch) })).sort((a, b) => a.s - b.s)[0];
-    if (!best) return '';
-    return best.ch === r.liveChannel
-      ? `Channel ${best.ch}, which you are on, looks like the least crowded of 1, 6 and 11.`
-      : `Channel ${best.ch} looks less crowded than ${r.liveChannel} (weighing neighbours by signal strength). Change it on the Radios page.`;
+    return [1, 6, 11].map((ch) => ({ ch, s: score(ch) })).sort((a, b) => a.s - b.s)[0]?.ch ?? null;
   })();
+  $: suggestion = best == null || !r ? '' : best === r.liveChannel
+    ? `Channel ${best}, which you are on, looks like the least crowded of 1, 6 and 11.`
+    : `Channel ${best} looks less crowded than ${r.liveChannel} (weighing neighbours by signal strength).`;
+
+  async function useBest() {
+    if (!r || best == null) return;
+    if (!confirm(`Move ${r.bandLabel} to channel ${best}?\n\nDevices on ${r.bandLabel} reconnect, which takes a few seconds.${r.channel === 'auto' ? ' The channel is picked automatically now; this pins it.' : ''}`)) return;
+    switching = true;
+    try {
+      await saveRadio({ ...r, channel: String(best) });
+      delete scans[r.id]; scans = scans;
+      startRollbackConfirm(`${r.bandLabel} on channel ${best}`, { onKeep: load, onRevert: load });
+      setTimeout(load, 4000);
+    } catch (e) { toast(`Could not change the channel: ${(e as Error).message}`); }
+    finally { switching = false; }
+  }
+
+  // Radar (DFS) facts for the channel in use.
+  $: dfsNow = r ? (chanInfo[phyOfRadio(r)] ?? []).find((c) => c.channel === r.liveChannel && c.radar) : undefined;
+  const DFS_TEXT: Record<string, string> = { available: 'radar check passed', usable: 'radar check pending', unavailable: 'radar seen, blocked' };
 
   const ago = (t: number) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s}s ago` : `${Math.round(s / 60)} min ago`; };
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Access Point</div><h1>Channels</h1>
+<div class="page-head"><div><div class="breadcrumb">Wi-Fi</div><h1>Channels</h1>
   <p>How busy the air is, and which other networks share it.</p></div></div>
 
 {#if loading && !radios.length}
@@ -133,7 +155,7 @@
     <div class="tile">
       <div class="k">Channel</div>
       <div class="v">{r.liveChannel ?? '—'}</div>
-      <div class="hint">{r.htmode}{r.channel === 'auto' ? ' · picked automatically' : ''}</div>
+      <div class="hint">{r.htmode}{r.channel === 'auto' ? ' · picked automatically' : ''}{dfsNow ? ` · radar channel (${DFS_TEXT[dfsNow.state ?? ''] ?? 'DFS'})` : ''}</div>
     </div>
     <div class="tile">
       <div class="k">Air busy now<Help text="Share of time the radio sensed the channel in use (by anyone: you, your clients, neighbours, interference), measured over the last 5 seconds. Above ~50% things start to feel slow." /></div>
@@ -157,7 +179,11 @@
         <p class="hint" style="margin:0">A scan takes this radio off its channel for about 5 seconds to listen on every other one. Devices
           connected on {r.bandLabel} may stall briefly while it runs.</p>
       {:else}
-        {#if suggestion}<p class="suggest">{suggestion}</p>{/if}
+        {#if suggestion}
+          <p class="suggest">{suggestion}
+            {#if best != null && best !== r.liveChannel}<button class="btn sm primary" disabled={switching} on:click={useBest}>{switching ? 'Switching…' : `Switch to channel ${best}`}</button>{/if}
+          </p>
+        {/if}
 
         <InterferenceChart nets={res.nets} band={r.band} channels={chans} own={res.own} mine={r.liveChannel}
           {busy} {slotOf} {keyOf} bind:hl />
@@ -201,7 +227,7 @@
 
 <style>
   .panel-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .suggest { margin: 0 0 14px; font-weight: 600; }
+  .suggest { margin: 0 0 14px; font-weight: 600; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
   .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 10px 0 0 46px; font-size: 12px; }
   .lg { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; color: var(--ink-dim); font: inherit; cursor: default; }

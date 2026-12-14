@@ -7,6 +7,8 @@
   } from '../lib/ap';
   import { loadMgmtIfaces, type MgmtIface } from '../lib/mgmt';
   import { go } from '../lib/stores';
+  import TimeChart from '../components/TimeChart.svelte';
+  import { loadHistory, loadLldp, bucket, type History, type LldpNeighbor, type ChartSeries } from '../lib/apmon';
 
   let board: BoardInfo | null = null;
   let sys: SysInfo | null = null;
@@ -16,6 +18,29 @@
   let mgmt: MgmtIface[] = [];
   let error = '';
   let timer: ReturnType<typeof setInterval> | undefined;
+
+  // ---- activity history (apmon service)
+  let hist: History | null = null;
+  let histTried = false;
+  let neighbor: LldpNeighbor | null = null;
+  let range = 6;                       // hours shown
+  let htimer: ReturnType<typeof setInterval> | undefined;
+  async function refreshHistory() { hist = await loadHistory(); histTried = true; }
+
+  const BAND_NAME: Record<string, string> = { '24': '2.4 GHz', '5': '5 GHz', '6': '6 GHz' };
+  const BAND_SLOT: Record<string, number> = { '5': 1, '24': 2, '6': 3 };
+  $: hFrom = hist ? hist.now - range * 3600 : 0;
+  const perBand = (h: History, prefix: string, from: number): ChartSeries[] =>
+    ['5', '24', '6'].filter((b) => h.cols[prefix + b])
+      .map((b) => ({ name: BAND_NAME[b], slot: BAND_SLOT[b], points: bucket(h.t, h.cols[prefix + b], from) }));
+  $: clientSeries = hist ? perBand(hist, 'c_', hFrom) : [];
+  $: busySeries = hist ? perBand(hist, 'b_', hFrom) : [];
+  const bits = (v: (number | null)[] | undefined) => (v ?? []).map((x) => (x == null ? null : x * 8));
+  $: rateSeries = hist ? [
+    { name: 'Down', slot: 1, points: bucket(hist.t, bits(hist.cols.rx), hFrom) },
+    { name: 'Up', slot: 3, points: bucket(hist.t, bits(hist.cols.tx), hFrom) }
+  ] as ChartSeries[] : [];
+  const fmtBps = (v: number) => v >= 1e9 ? `${+(v / 1e9).toFixed(2)} Gbit/s` : v >= 1e6 ? `${+(v / 1e6).toFixed(1)} Mbit/s` : v >= 1e3 ? `${Math.round(v / 1e3)} kbit/s` : `${Math.round(v)} bit/s`;
 
   async function refresh() {
     try {
@@ -36,8 +61,11 @@
     // CPU % needs two /proc/stat samples: take the second one quickly.
     refresh().then(() => setTimeout(refresh, 1500));
     timer = setInterval(refresh, 10000);
+    refreshHistory();
+    htimer = setInterval(refreshHistory, 60000);
+    loadLldp().then((l) => (neighbor = l?.neighbors.find((n) => n.name || n.port_id) ?? null));
   });
-  onDestroy(() => clearInterval(timer));
+  onDestroy(() => { clearInterval(timer); clearInterval(htimer); });
 
   const encLabel = (e: string) =>
     e === 'none' ? 'Open' : e.startsWith('sae-mixed') ? 'WPA2/WPA3' : e.startsWith('sae') ? 'WPA3' : e.startsWith('psk-mixed') ? 'WPA/WPA2' : e.startsWith('psk') ? 'WPA2' : e;
@@ -84,6 +112,9 @@
         {#each ports as p}
           <div class="kv"><span class="l">Uplink ({p.name})</span><span class="r" class:bad={!p.up}>{p.up ? linkSpeed(p.speed).rate : 'No link'}{p.up && linkSpeed(p.speed).duplex === 'half duplex' ? ' · half duplex' : ''}</span></div>
         {/each}
+        {#if neighbor}
+          <div class="kv"><span class="l">Plugged into</span><span class="r" title={neighbor.descr ?? ''}>{neighbor.name ?? 'switch'}{neighbor.port_id ? ` · ${neighbor.port_id}` : ''}</span></div>
+        {/if}
         <div class="kv"><span class="l">Uptime</span><span class="r">{sys ? fmtDuration(sys.uptimeSec) : '—'}</span></div>
         <div class="kv"><span class="l">Clients</span><span class="r">{clients.length}</span></div>
         <div class="kv"><span class="l">Firmware</span><span class="r" title={board?.firmware}>{fwShort || '—'}</span></div>
@@ -97,6 +128,32 @@
     </aside>
 
     <div class="ov-main">
+      {#if hist}
+        <section class="panel">
+          <div class="panel-h"><h2>Activity</h2>
+            <div class="seg sm" role="tablist" style="margin-left:auto">
+              {#each [1, 6, 24] as h}<button class:active={range === h} on:click={() => (range = h)}>{h} h</button>{/each}
+            </div>
+          </div>
+          <div class="charts">
+            <figure>
+              <figcaption><b>Clients</b>{#each clientSeries as s}<span class="lg"><i style="background:var(--ser-{s.slot})"></i>{s.name}</span>{/each}</figcaption>
+              <TimeChart series={clientSeries} from={hFrom} to={hist.now} step label="Connected clients per band" pad={30} />
+            </figure>
+            <figure>
+              <figcaption><b>Throughput</b>{#each rateSeries as s}<span class="lg"><i style="background:var(--ser-{s.slot})"></i>{s.name}</span>{/each}</figcaption>
+              <TimeChart series={rateSeries} from={hFrom} to={hist.now} fmt={fmtBps} label="Traffic through the uplink port" pad={70} />
+            </figure>
+            <figure>
+              <figcaption><b>Air busy</b>{#each busySeries as s}<span class="lg"><i style="background:var(--ser-{s.slot})"></i>{s.name}</span>{/each}</figcaption>
+              <TimeChart series={busySeries} from={hFrom} to={hist.now} domain={[0, 100]} fmt={(v) => `${Math.round(v)}%`} label="Share of time the channel was in use" pad={38} />
+            </figure>
+          </div>
+        </section>
+      {:else if histTried}
+        <section class="panel"><div class="panel-b hint">History graphs need the <span class="mono">apmon</span> service on the AP. Run <span class="mono">scripts/deploy-ap.sh</span> to install it.</div></section>
+      {/if}
+
       <section class="panel">
         <div class="panel-h"><h2>Radios</h2><button class="more" on:click={() => go('radios')}>Settings <span aria-hidden="true">›</span></button></div>
         <div class="radios">
@@ -192,6 +249,14 @@
   .widths span { min-width: 44px; text-align: center; font-size: 12px; line-height: 24px; border-radius: var(--r-ctl); color: var(--ink-dim); background: var(--panel-2); font-variant-numeric: tabular-nums; }
   .widths .cur { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .widths .na { background: none; color: var(--muted); opacity: .5; text-decoration: line-through; }
+
+  .charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 20px; padding: 12px 16px 14px; }
+  .charts figure { margin: 0; min-width: 0; }
+  .charts figcaption { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink-dim); margin-bottom: 6px; min-height: 18px; }
+  .charts figcaption b { font-weight: 600; color: var(--ink); font-size: 13px; margin-right: auto; }
+  .lg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .lg i { width: 8px; height: 8px; border-radius: 2px; }
+  @container (max-width: 1100px) { .charts { grid-template-columns: minmax(0, 1fr); } }
 
   .sname { font-weight: 500; }
   .rowlink { cursor: pointer; }
