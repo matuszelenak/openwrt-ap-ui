@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import {
-    loadAp, loadClients, disconnectClient, fmtRate, fmtDuration, fmtBytes, signalBars, BAND_CLASS,
+    loadAp, loadClients, disconnectClient, setAlias, fmtRate, fmtDuration, fmtBytes, signalBars, BAND_CLASS,
     type ApSnapshot, type ApClient
   } from '../lib/ap';
   import { toast } from '../lib/toast';
@@ -26,8 +26,33 @@
   onMount(() => { refresh(); timer = setInterval(refresh, 5000); });
   onDestroy(() => clearInterval(timer));
 
+  // Inline rename
+  let editing = '';
+  let draft = '';
+  function startRename(c: ApClient) { editing = c.ifname + c.mac; draft = c.alias || c.hostname; }
+  async function saveRename(c: ApClient) {
+    // Enter saves and removes the input, which can also fire blur: save once.
+    if (editing !== c.ifname + c.mac) return;
+    const name = draft.trim();
+    editing = '';
+    if (name === c.alias) return;
+    if (!c.alias && name === c.hostname) return;   // left the suggested hostname as is
+    try {
+      await setAlias(c.mac, name, c.aliasId);
+      toast(name ? `Named ${c.mac} “${name}”` : `Removed the name for ${c.mac}`);
+      await refresh();
+    } catch (e) {
+      toast(`Could not save the name: ${(e as Error).message}`);
+    }
+  }
+  function renameKey(e: KeyboardEvent, c: ApClient) {
+    if (e.key === 'Enter') saveRename(c);
+    else if (e.key === 'Escape') editing = '';
+  }
+  function focusEl(el: HTMLInputElement) { el.focus(); el.select(); }
+
   async function kick(c: ApClient) {
-    if (!confirm(`Disconnect ${c.mac} from “${c.ssid}”? It may reconnect right away.`)) return;
+    if (!confirm(`Disconnect ${c.name || c.mac} from “${c.ssid}”? It may reconnect right away.`)) return;
     busy = c.mac;
     try { await disconnectClient(c.ifname, c.mac); toast(`Disconnected ${c.mac}`); await refresh(); }
     catch (e) { toast(`Could not disconnect: ${(e as Error).message}`); }
@@ -35,7 +60,7 @@
   }
 
   $: q = filter.trim().toLowerCase();
-  $: shown = q ? clients.filter((c) => [c.mac, c.ip, c.ssid, c.network].some((x) => x.toLowerCase().includes(q))) : clients;
+  $: shown = q ? clients.filter((c) => [c.mac, c.ip, c.ssid, c.network, c.alias, c.hostname, c.vendor].some((x) => x.toLowerCase().includes(q))) : clients;
   $: groups = (snap?.ssids ?? [])
     .map((s) => ({ s, rows: shown.filter((c) => c.ssid === s.ssid && c.network === s.network).sort((a, b) => b.signal - a.signal) }))
     .filter((g) => g.rows.length || !q);
@@ -76,10 +101,21 @@
             <tbody>
               {#each rows as c (c.ifname + c.mac)}
                 <tr>
-                  <td>
-                    <b class="mono">{c.mac}</b>
-                    {#if c.randomMac}<span class="statechip st-sched" title="Locally administered (randomized/private) MAC">private MAC</span>{/if}
-                    {#if c.ip}<div class="hint mono">{c.ip}</div>{/if}
+                  <td class="dev">
+                    {#if editing === c.ifname + c.mac}
+                      <input class="rename" type="text" bind:value={draft} maxlength="64" placeholder={c.hostname || 'Name this device'}
+                        use:focusEl on:keydown={(e) => renameKey(e, c)} on:blur={() => saveRename(c)} />
+                      <div class="hint">Enter to save · Esc to cancel · empty to remove</div>
+                    {:else}
+                      <button class="namebtn" title="Rename" on:click={() => startRename(c)}>
+                        {#if c.name}<b>{c.name}</b>{:else}<b class="mono">{c.mac}</b>{/if}
+                        <span class="pencil">✎</span>
+                      </button>
+                      {#if c.alias && c.hostname && c.hostname !== c.alias}<span class="hint" title="Name the device announced over DHCP">({c.hostname})</span>{/if}
+                      {#if c.randomMac}<span class="statechip st-sched" title="Locally administered (randomized/private) MAC">private MAC</span>{/if}
+                      <div class="hint mono">{#if c.name}{c.mac}{/if}{#if c.name && c.ip} · {/if}{c.ip}</div>
+                      {#if c.vendor}<div class="hint" title="DHCP vendor class">{c.vendor}</div>{/if}
+                    {/if}
                   </td>
                   <td><span class="bandchip {BAND_CLASS[c.band]}">{c.band === '24' ? '2.4' : c.band} GHz</span><div class="hint mono">{c.ifname}</div></td>
                   <td class="mono"><span class="bars b{signalBars(c.signal)}"><i></i><i></i><i></i><i></i></span> {c.signal ? `${c.signal} dBm` : '—'}</td>
@@ -98,13 +134,21 @@
       {/if}
     </div>
   {/each}
-  <p class="hint" style="max-width:780px">IP addresses only appear for devices on the AP's own management subnet; on the other VLANs the AP only bridges traffic, so your router's DHCP leases are the place to look them up.</p>
+  <p class="hint" style="max-width:780px">Names: the one you set (click a device to rename it), else the hostname the device announced when it last asked for an IP address.
+    Hostnames and IPs on the bridged VLANs are learned by watching DHCP on the uplink, so a newly connected device shows them after its next lease renewal.
+    Phones without a hostname (most iPhones and recent Pixels) need a name from you. Private MACs are per network, so the same phone can need naming once per SSID.</p>
 {/if}
 
 <style>
   .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
   .tsearch { min-width: 240px; }
   td .statechip { margin-left: 6px; }
+  .namebtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .namebtn .pencil { opacity: 0; font-size: 12px; color: var(--muted); }
+  .namebtn:hover .pencil, .namebtn:focus-visible .pencil { opacity: 1; }
+  .namebtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .rename { min-width: 200px; }
+  .dev { min-width: 190px; }
   .panel { margin-bottom: 18px; }
   .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; margin-right: 4px; vertical-align: -1px; }
   .bars i { width: 3px; background: var(--line); border-radius: 1px; }

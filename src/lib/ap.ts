@@ -382,8 +382,56 @@ export interface ApClient {
   txDesc: string;          // e.g. "HE-MCS 9 · 2SS"
   rxBytes: number;
   txBytes: number;
-  ip: string;              // only when the AP itself knows it (its own subnet)
+  ip: string;              // from the AP's neighbour table, else learned from DHCP
   randomMac: boolean;      // locally administered address (phone privacy MACs)
+  alias: string;           // name the user gave it ('' = none)
+  aliasId: string | null;  // its `untangled` alias section
+  hostname: string;        // name the device announced in DHCP ('' = unknown)
+  vendor: string;          // DHCP vendor class, e.g. "android-dhcp-15"
+  name: string;            // what to show: alias, else hostname, else ''
+}
+
+// ---------------------------------------------------------------------------
+// Client names
+//
+// Aliases: `config alias` sections (mac, name) in /etc/config/untangled. Kept
+// out of /etc/config/dhcp on purpose: names like "Emma's iPhone" are not valid
+// hostnames and dnsmasq refuses to start on them.
+// Learned names: the clientnames service (openwrt/files-ap) decodes DHCP that
+// udhcpsnoop mirrors off the uplink, the way UniFi APs learn hostnames.
+// ---------------------------------------------------------------------------
+
+export interface Alias { id: string; mac: string; name: string; }
+export interface Learned { hostname?: string; ip?: string; vendor?: string; seen?: number; }
+
+export async function loadAliases(): Promise<Map<string, Alias>> {
+  const cfg = values(await uciGet('untangled').catch(() => ({})));
+  const out = new Map<string, Alias>();
+  for (const [id, sct] of Object.entries<any>(cfg)) {
+    if (sct?.['.type'] !== 'alias') continue;
+    const mac = str(sct.mac).toLowerCase(), name = str(sct.name);
+    if (mac && name) out.set(mac, { id, mac, name });
+  }
+  return out;
+}
+
+/** Hostnames/IPs learned from DHCP; empty when the service is not installed. */
+export async function loadLearned(): Promise<Record<string, Learned>> {
+  return await call<Record<string, Learned>>('clientnames', 'dump').catch(() => ({}));
+}
+
+/** Set, change or clear (empty name) the alias for a MAC. Takes effect at
+ *  once: only `untangled` is committed and no service needs reloading. */
+export async function setAlias(mac: string, name: string, existingId: string | null): Promise<void> {
+  const n = name.trim();
+  if (!n) {
+    if (existingId) await uciDelete('untangled', existingId);
+  } else if (existingId) {
+    await uciSet('untangled', existingId, { name: n });
+  } else {
+    await uciAdd('untangled', 'alias', undefined, { mac: mac.toLowerCase(), name: n });
+  }
+  await call('uci', 'commit', { config: 'untangled' });
 }
 
 function rateDesc(t: any): string {
@@ -399,8 +447,19 @@ const isRandomMac = (mac: string) => (parseInt(mac.slice(0, 2), 16) & 0x02) === 
 /** Every station on every running AP interface, newest data from iwinfo
  *  (falls back to hostapd's get_clients where iwinfo is unavailable). */
 export async function loadClients(snap: ApSnapshot): Promise<ApClient[]> {
-  const hints = await call<Record<string, any>>('luci-rpc', 'getHostHints').catch(() => ({} as Record<string, any>));
-  const ipOf = (mac: string) => str(hints?.[mac]?.ipaddrs ?? hints?.[mac]?.ipv4);
+  const [hints, aliases, learned] = await Promise.all([
+    call<Record<string, any>>('luci-rpc', 'getHostHints').catch(() => ({} as Record<string, any>)),
+    loadAliases(),
+    loadLearned()
+  ]);
+  const ipOf = (mac: string) =>
+    str(hints?.[mac]?.ipaddrs ?? hints?.[mac]?.ipv4) || str(learned[mac.toLowerCase()]?.ip);
+  const names = (mac: string) => {
+    const a = aliases.get(mac.toLowerCase());
+    const l = learned[mac.toLowerCase()] ?? {};
+    const hostname = str(l.hostname);
+    return { alias: a?.name ?? '', aliasId: a?.id ?? null, hostname, vendor: str(l.vendor), name: a?.name || hostname };
+  };
 
   const jobs: Promise<ApClient[]>[] = [];
   for (const g of snap.ssids) {
@@ -424,7 +483,8 @@ export async function loadClients(snap: ApSnapshot): Promise<ApClient[]> {
               rxBytes: Number(c.rx?.bytes) || 0,
               txBytes: Number(c.tx?.bytes) || 0,
               ip: ipOf(mac),
-              randomMac: isRandomMac(mac)
+              randomMac: isRandomMac(mac),
+              ...names(mac)
             };
           });
         } catch {
@@ -441,7 +501,8 @@ export async function loadClients(snap: ApSnapshot): Promise<ApClient[]> {
                 txKbps: c?.rate?.tx != null ? c.rate.tx / 100 : null,
                 txMhz: null, txDesc: '',
                 rxBytes: Number(c?.bytes?.rx) || 0, txBytes: Number(c?.bytes?.tx) || 0,
-                ip: ipOf(MAC), randomMac: isRandomMac(MAC)
+                ip: ipOf(MAC), randomMac: isRandomMac(MAC),
+                ...names(MAC)
               };
             });
         }

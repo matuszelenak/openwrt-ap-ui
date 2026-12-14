@@ -6,14 +6,18 @@
 > - **SSIDs**: every SSID on every band, grouped by name + network. Add/edit/delete, with bands,
 >   VLAN, security, PMF, hidden and isolation settings.
 > - **Clients**: live stations per SSID (signal, PHY rates and width, connected time, traffic),
->   with a disconnect button.
+>   with a disconnect button and click-to-rename. Names you give are kept in `/etc/config/untangled`
+>   (`config alias`). Without one, the page shows the hostname the device announced over DHCP,
+>   learned on the AP like UniFi does: `udhcpsnoop` mirrors DHCP off the uplink and the small
+>   `clientnames` ucode service (`openwrt/files-ap`) decodes it into a ubus table (hostname, IP,
+>   vendor class).
 > - **Radios**: channel/width/country/TX power. The options come from what the driver reports, and
 >   the page flags a configured width the hardware cannot do.
 > - **Management IP**: static or DHCP. Changing the address you are on carries your session to the
 >   new address, where you confirm before the AP's rollback timer fires.
 >
 > Every change goes through rpcd's apply-with-rollback. Deploy with `scripts/deploy-ap.sh <ssh-host>`.
-> The fork's ACL adds `iwinfo freqlist` and `hostapd.* del_client`. Upstream:
+> The fork's ACL adds `iwinfo freqlist`, `hostapd.* del_client` and `clientnames dump`. Upstream:
 > [bidhata/untangled](https://github.com/bidhata/untangled) (GPL-2.0-or-later, like this fork).
 
 <div align="center">

@@ -54,6 +54,9 @@
         ],
         "hostapd.*": [
           "get_clients"
+        ],
+        "clientnames": [
+          "dump"
         ]
       },
       "uci": [
@@ -350,6 +353,9 @@
         ],
         "hostapd.*": [
           "get_clients"
+        ],
+        "clientnames": [
+          "dump"
         ]
       },
       "uci": [

@@ -1,0 +1,159 @@
+#!/usr/bin/ucode -S
+// clientnames: learn wireless clients' self-reported hostnames and IPs.
+//
+// udhcpsnoop mirrors DHCP crossing the uplink (every VLAN) and publishes
+// each packet on ubus as hex. This subscribes to those notifications,
+// decodes the bits an access point cares about and serves them:
+//
+//   ubus call clientnames dump
+//   -> { "aa:bb:..": { hostname, ip, vendor, seen }, ... }
+//
+// hostname: DHCP option 12 (or the FQDN option 81) the device sent
+// ip:       the address the DHCP server acknowledged for it
+// vendor:   DHCP option 60 (e.g. "android-dhcp-15", "MSFT 5.0")
+//
+// The table is kept in /etc/clientnames.json so names survive a reboot.
+// Writes to flash happen only when something actually changed, at most
+// once every SAVE_DELAY.
+
+'use strict';
+
+import * as ubus from 'ubus';
+import * as uloop from 'uloop';
+import * as fs from 'fs';
+
+const STATE = '/etc/clientnames.json';
+const SAVE_DELAY = 10 * 60 * 1000;
+const MAX_ENTRIES = 512;
+
+let table = json(fs.readfile(STATE) ?? '{}') ?? {};
+let dirty = false;
+let saveTimer = null;
+let subscribed = false;
+
+function save() {
+	saveTimer = null;
+	if (!dirty)
+		return;
+	// Drop the oldest entries if the table ever grows silly.
+	let macs = sort(keys(table), (a, b) => (table[b].seen ?? 0) - (table[a].seen ?? 0));
+	for (let i = MAX_ENTRIES; i < length(macs); i++)
+		delete table[macs[i]];
+	let tmp = STATE + '.tmp';
+	if (fs.writefile(tmp, sprintf('%J', table)) != null && fs.rename(tmp, STATE))
+		dirty = false;
+}
+
+function changed() {
+	dirty = true;
+	if (!saveTimer)
+		saveTimer = uloop.timer(SAVE_DELAY, save);
+}
+
+function hex2(b) { return sprintf('%02x', b); }
+
+// Printable ASCII only, trimmed; hostnames are not trusted input.
+function clean(s) {
+	s = replace(s ?? '', /[^\x20-\x7e]/g, '');
+	s = trim(s);
+	return length(s) ? substr(s, 0, 63) : null;
+}
+
+// Option 81: flags, rcode1, rcode2, name. With the E flag the name is in DNS
+// wire format (length-prefixed labels), otherwise plain ASCII.
+function fqdnName(pkt, off, len) {
+	if (len < 4)
+		return null;
+	let flags = ord(pkt, off);
+	let p = off + 3, end = off + len;
+	if (!(flags & 0x04))
+		return clean(substr(pkt, p, end - p));
+	let labels = [];
+	while (p < end) {
+		let l = ord(pkt, p++);
+		if (!l || p + l > end)
+			break;
+		push(labels, substr(pkt, p, l));
+		p += l;
+	}
+	return clean(join('.', labels));
+}
+
+function handle(type, hexpkt) {
+	if (type == null || hexpkt == null || !(type in ['discover', 'request', 'ack']))
+		return;
+	let pkt = hexdec(hexpkt);
+	if (pkt == null || length(pkt) < 240)
+		return;
+	// magic cookie 99.130.83.99
+	if (ord(pkt, 236) != 99 || ord(pkt, 237) != 130 || ord(pkt, 238) != 83 || ord(pkt, 239) != 99)
+		return;
+	if (ord(pkt, 2) != 6)   // hlen: Ethernet
+		return;
+
+	let mac = join(':', map([28, 29, 30, 31, 32, 33], (i) => hex2(ord(pkt, i))));
+	let yiaddr = join('.', map([16, 17, 18, 19], (i) => ord(pkt, i)));
+
+	let host = null, fqdn = null, vendor = null;
+	for (let p = 240; p < length(pkt);) {
+		let code = ord(pkt, p);
+		if (code == 255) break;
+		if (code == 0) { p++; continue; }
+		if (p + 1 >= length(pkt)) break;
+		let len = ord(pkt, p + 1), off = p + 2;
+		if (off + len > length(pkt)) break;
+		if (code == 12) host = clean(substr(pkt, off, len));
+		else if (code == 60) vendor = clean(substr(pkt, off, len));
+		else if (code == 81) fqdn = fqdnName(pkt, off, len);
+		p = off + len;
+	}
+	// Prefer option 12; use only the first label of an FQDN.
+	let name = host ?? (fqdn ? split(fqdn, '.')[0] : null);
+
+	let e = table[mac] ?? {};
+	let before = sprintf('%J', [e.hostname, e.ip, e.vendor]);
+	if (type == 'ack') {
+		if (yiaddr != '0.0.0.0')
+			e.ip = yiaddr;
+	} else {
+		if (name) e.hostname = name;
+		if (vendor) e.vendor = vendor;
+	}
+	e.seen = time();
+	table[mac] = e;
+	if (sprintf('%J', [e.hostname, e.ip, e.vendor]) != before)
+		changed();
+}
+
+uloop.init();
+let conn = ubus.connect();
+if (!conn) {
+	warn('clientnames: cannot connect to ubus\n');
+	exit(1);
+}
+
+let sub = conn.subscriber(
+	(notify) => handle(notify.type, notify.data?.packet),
+	() => { subscribed = false; }
+);
+
+function trySubscribe() {
+	if (!subscribed && sub.subscribe('dhcpsnoop'))
+		subscribed = true;
+	return uloop.timer(15000, trySubscribe);
+}
+trySubscribe();
+
+conn.publish('clientnames', {
+	dump: {
+		call: () => table,
+		args: {}
+	}
+});
+
+// procd stops us with SIGTERM: flush pending changes first.
+for (let sig in ['SIGTERM', 'SIGINT'])
+	uloop.signal(sig, () => uloop.end());
+
+uloop.run();
+save();

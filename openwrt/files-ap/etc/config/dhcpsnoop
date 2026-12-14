@@ -1,0 +1,6 @@
+# Watch DHCP on the uplink port, which carries every VLAN the AP bridges.
+# Change the name if your uplink is not called "lan".
+config device
+	option name lan
+	option ingress 1
+	option egress 1
