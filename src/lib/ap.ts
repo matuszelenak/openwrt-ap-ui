@@ -109,7 +109,9 @@ function networkOptions(net: Record<string, any>): NetOption[] {
     const m = device.match(/^(.+)\.(\d+)$/);
     const vlan = m ? parseInt(m[2], 10) : null;
     const ports = vlanPorts.get(device) ?? '';
-    const where = vlan != null ? `VLAN ${vlan}${ports ? ` · ${ports}` : ''}` : device || 'no device';
+    // ports looks like "lan:u*" (untagged, primary) or "lan:t" (tagged)
+    const tagging = /:u/.test(ports) ? ' (untagged)' : /:t/.test(ports) ? ' (tagged)' : '';
+    const where = vlan != null ? `VLAN ${vlan}${tagging}` : device || 'no device';
     out.push({ id, device, proto: str(s.proto) || 'none', vlan, ports, label: `${id} — ${where}` });
   }
   return out.sort((a, b) => (a.vlan ?? -1) - (b.vlan ?? -1) || a.id.localeCompare(b.id));

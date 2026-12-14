@@ -34,7 +34,8 @@
   onMount(() => {
     getBoard().then((b) => (board = b)).catch(() => {});
     loadMgmtIfaces().then((m) => (mgmt = m)).catch(() => {});
-    refresh();
+    // CPU % needs two /proc/stat samples: take the second one quickly.
+    refresh().then(() => setTimeout(refresh, 1500));
     timer = setInterval(refresh, 10000);
   });
   onDestroy(() => clearInterval(timer));
@@ -46,6 +47,13 @@
     return n?.vlan != null ? `VLAN ${n.vlan}` : id || '—';
   };
   $: perIf = clients.reduce<Record<string, number>>((m, c) => ((m[c.ifname] = (m[c.ifname] ?? 0) + 1), m), {});
+  // "1000F" -> 1 Gbit/s, full duplex
+  function linkSpeed(sp: string): { rate: string; duplex: string } {
+    const m = /^(\d+)([FH])?$/.exec(sp || '');
+    if (!m) return { rate: sp || 'Up', duplex: '' };
+    const mb = Number(m[1]);
+    return { rate: mb >= 1000 ? `${mb / 1000} Gbit/s` : `${mb} Mbit/s`, duplex: m[2] === 'H' ? 'half duplex' : m[2] === 'F' ? 'full duplex' : '' };
+  }
   const radioClients = (ifnames: string[]) => ifnames.reduce((n, i) => n + (perIf[i] ?? 0), 0);
 </script>
 
@@ -65,26 +73,27 @@
   <div class="tiles">
     <div class="tile">
       <div class="k"><Icon name="i-clients" size={15} /> Clients</div>
-      <div class="v">{clients.length} <small>online</small></div>
+      <div class="v">{clients.length}</div>
+      <div class="hint">connected now</div>
     </div>
     <div class="tile">
       <div class="k"><Icon name="i-lan" size={15} /> Uplink</div>
       {#if ports.length}
         {#each ports as p}
-          <div class="v" style="font-size:16px;margin-top:11px;color:{p.up ? 'var(--good)' : 'var(--crit)'}">{p.up ? (p.speed || 'up') : 'no link'}</div>
-          <div class="hint mono">{p.name}</div>
+          <div class="v" class:down={!p.up}>{p.up ? linkSpeed(p.speed).rate : 'No link'}</div>
+          <div class="hint">{p.name}{p.up && linkSpeed(p.speed).duplex ? ` · ${linkSpeed(p.speed).duplex}` : ''}</div>
         {/each}
       {:else}
-        <div class="v" style="font-size:16px;margin-top:11px">—</div>
+        <div class="v">—</div>
       {/if}
     </div>
     <div class="tile">
       <div class="k"><Icon name="i-clock" size={15} /> Uptime</div>
-      <div class="v" style="font-size:18px;margin-top:11px">{sys ? fmtDuration(sys.uptimeSec) : '—'}</div>
+      <div class="v">{sys ? fmtDuration(sys.uptimeSec) : '—'}</div>
     </div>
     <div class="tile">
       <div class="k"><Icon name="i-cpu" size={15} /> CPU</div>
-      <div class="v">{sys?.cpuUsedPct ?? '…'}<small>%</small></div>
+      <div class="v">{#if sys?.cpuUsedPct != null}{sys.cpuUsedPct}<small>%</small>{:else}—{/if}</div>
       <div class="meter"><i style="width:{sys?.cpuUsedPct ?? 0}%"></i></div>
     </div>
     <div class="tile">
@@ -144,6 +153,9 @@
 {/if}
 
 <style>
+  .tile .v { white-space: nowrap; }
+  .tile .v.down { color: var(--crit); }
+  .tile .hint { margin-top: 2px; }
   .linkcard { text-align: left; cursor: pointer; font: inherit; color: inherit; }
   .linkcard:hover { border-color: var(--accent); }
   .rowlink { cursor: pointer; }

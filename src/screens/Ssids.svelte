@@ -112,7 +112,7 @@
 
       <div class="form-row">
         <div class="lbl">Network name (SSID)<Help text="The name devices see when they scan. 1–32 bytes." /></div>
-        <div class="ctl"><input type="text" bind:value={edit.ssid} maxlength="32" style="min-width:260px" /></div>
+        <div class="ctl"><input type="text" bind:value={edit.ssid} maxlength="32" /></div>
       </div>
 
       <div class="form-row">
@@ -143,8 +143,8 @@
         <div class="form-row">
           <div class="lbl">Password</div>
           <div class="ctl">
-            {#if showKey}<input type="text" bind:value={edit.psk} style="min-width:240px" spellcheck="false" />
-            {:else}<input type="password" bind:value={edit.psk} style="min-width:240px" />{/if}
+            {#if showKey}<input type="text" bind:value={edit.psk} spellcheck="false" />
+            {:else}<input type="password" bind:value={edit.psk} />{/if}
             <button class="btn" type="button" on:click={() => (showKey = !showKey)}>{showKey ? 'Hide' : 'Show'}</button>
             <button class="btn" type="button" on:click={() => { if (edit) { edit.psk = genKey(); showKey = true; } }}>Generate</button>
             <span class="strength" style="color:{strength.color}">{strength.label}</span>
@@ -221,6 +221,9 @@
 {/if}
 
 <style>
+  /* one control width for the whole form */
+  .ctl > input[type=text], .ctl > input[type=password], .ctl > select { width: 280px; max-width: 100%; box-sizing: border-box; }
+
   .chk { display: inline-flex; align-items: center; gap: 7px; margin-right: 16px; cursor: pointer; }
   .dim { opacity: .45; }
   .danger { color: var(--crit); }

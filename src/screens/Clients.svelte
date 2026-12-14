@@ -167,7 +167,20 @@
   @container (max-width: 1000px) { .c-phy { display: none; } }
   @container (max-width: 820px)  { .c-conn { display: none; } }
   @container (max-width: 700px)  { .c-traf { display: none; } }
-  @container (max-width: 580px)  { .c-rate { display: none; } }
+  /* Phone: each client becomes a two-line card — name / band + signal, with
+     the button on the right. */
+  @container (max-width: 560px) {
+    .ct, .ct tbody { display: block; }
+    .ct thead { display: none; }
+    .ct tr { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "dev dev act" "band sig act";
+             column-gap: 12px; row-gap: 6px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
+    .ct tr:last-child { border-bottom: 0; }
+    .ct td { display: none; padding: 0; border: 0; }
+    .ct td.c-dev { display: block; grid-area: dev; min-width: 0; }
+    .ct td.c-band { display: block; grid-area: band; width: auto; }
+    .ct td.c-sig { display: block; grid-area: sig; width: auto; }
+    .ct td.c-act { display: block; grid-area: act; width: auto; }
+  }
 
   .sub2 { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
   .sub2.mono { display: flex; gap: 10px; align-items: center; }

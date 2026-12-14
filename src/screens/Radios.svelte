@@ -98,12 +98,12 @@
 
       <div class="form-row">
         <div class="lbl">Country<Help text="Regulatory domain: which channels and power levels are legal. Match where the AP physically is." /></div>
-        <div class="ctl"><input type="text" maxlength="2" bind:value={radios[sel].country} placeholder="SK" style="min-width:80px;text-transform:uppercase" /></div>
+        <div class="ctl"><input type="text" maxlength="2" bind:value={radios[sel].country} placeholder="SK" style="text-transform:uppercase" /></div>
       </div>
 
       <div class="form-row" style="border:0">
         <div class="lbl">TX power<Help text="In dBm. Leave empty for the maximum the regulatory domain allows. Lowering it can help when several APs overlap." /></div>
-        <div class="ctl"><input type="text" bind:value={radios[sel].txpower} placeholder="max" style="min-width:90px" /><span class="hint">dBm{r.liveTxpower != null ? ` · now ${r.liveTxpower} dBm` : ''}</span></div>
+        <div class="ctl"><input type="text" bind:value={radios[sel].txpower} placeholder="max" /><span class="hint">dBm{r.liveTxpower != null ? ` · now ${r.liveTxpower} dBm` : ''}</span></div>
       </div>
 
       <div class="form-actions">
@@ -113,3 +113,8 @@
     </div>
   </div>
 {/if}
+
+<style>
+  /* one control width for the whole form */
+  .ctl > input[type=text], .ctl > select { width: 280px; max-width: 100%; box-sizing: border-box; }
+</style>

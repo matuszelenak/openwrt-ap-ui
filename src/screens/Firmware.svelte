@@ -37,7 +37,7 @@
       sizeStr = formatBytes(up.size || file.size);
       const t = await testFirmware();
       if (t.code === 0) { stage = 'ready'; validMsg = 'Image looks valid for this device.'; }
-      else { stage = 'invalid'; validMsg = (t.stderr || t.stdout || 'The router rejected this image.').trim(); }
+      else { stage = 'invalid'; validMsg = (t.stderr || t.stdout || 'The device rejected this image.').trim(); }
     } catch (e: any) {
       stage = 'invalid';
       validMsg = e?.message === 'cgi-io missing'
@@ -51,7 +51,7 @@
     stage = 'flashing';
     try {
       await flashFirmware(keep);
-      toast('Flashing started — the router will reboot. Do not power off.');
+      toast('Flashing started — the device will reboot. Do not power off.');
     } catch {
       toast('Could not start the flash');
       stage = 'ready';
@@ -74,15 +74,15 @@
     const f = (e.target as HTMLInputElement).files?.[0];
     (e.target as HTMLInputElement).value = '';
     if (!f) return;
-    if (!confirm('Restore this backup? The router will reboot and replace its current settings.')) return;
+    if (!confirm('Restore this backup? The device will reboot and replace its current settings.')) return;
     restoreBusy = true;
-    try { await restoreBackup(f); toast('Restoring — the router will reboot.'); }
+    try { await restoreBackup(f); toast('Restoring — the device will reboot.'); }
     catch (e: any) { toast(e?.message === 'cgi-io missing' ? 'Needs the "cgi-io" package' : 'Could not restore the backup'); }
     finally { restoreBusy = false; }
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Advanced Settings</div><h1>Firmware</h1><p>Install a new OpenWRT image on your router.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">System</div><h1>Firmware</h1><p>Install a new OpenWrt image on this device.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading firmware information…</div></div>
@@ -100,7 +100,7 @@
   <div class="panel" style="max-width:720px;margin-bottom:16px">
     <div class="panel-h"><h2>Backup &amp; restore</h2></div>
     <div class="panel-b">
-      <div class="form-row"><div class="lbl">Backup settings<Help text="Downloads a .tar.gz of your router's configuration (/etc). Keep it safe — you can restore it after a reset or on a replacement router of the same model." /></div>
+      <div class="form-row"><div class="lbl">Backup settings<Help text="Downloads a .tar.gz of this device's configuration (/etc). Keep it safe — you can restore it after a reset or on a replacement device of the same model." /></div>
         <div class="ctl"><button class="btn" on:click={doBackup} disabled={backupBusy}>{backupBusy ? 'Preparing…' : 'Download backup'}</button></div></div>
       <div class="form-row" style="border-bottom:0"><div class="lbl">Restore settings<Help text="Uploads a backup archive and applies it, then reboots. Restore only a backup from this same model." /></div>
         <div class="ctl"><label class="btn" style="cursor:pointer">{restoreBusy ? 'Restoring…' : 'Choose backup…'}<input type="file" accept=".tar.gz,.tgz,.tar" on:change={onRestore} disabled={restoreBusy} style="display:none" /></label></div></div>
@@ -109,12 +109,12 @@
 
   <div class="panel" style="max-width:720px"><div class="panel-b">
     <div class="caution" style="margin-bottom:16px">
-      <span><b>Flashing replaces the router's software.</b> Use only an image built for <span class="mono">{info?.model}</span>. A wrong image can brick the device. The network drops while it reboots — do not power off.</span>
+      <span><b>Flashing replaces this device's software.</b> Use only an image built for <span class="mono">{info?.model}</span>. A wrong image can brick the device. The network drops while it reboots — do not power off.</span>
     </div>
 
     {#if stage === 'flashing'}
       <p style="margin:0"><b>Flashing in progress…</b></p>
-      <p class="hint" style="margin:6px 0 0">The router is writing the image and will reboot. This page will stop responding for a few minutes. Reconnect when the lights settle.</p>
+      <p class="hint" style="margin:6px 0 0">The device is writing the image and will reboot. This page will stop responding for a few minutes. Reconnect when the lights settle.</p>
     {:else}
       <div class="form-row"><div class="lbl">Firmware image<Help text="The sysupgrade image for your exact model (a .bin, often named *-sysupgrade.bin). Download it from the OpenWRT firmware selector for this device." /></div>
         <div class="ctl"><label class="btn" style="cursor:pointer">Choose file<input type="file" accept=".bin,.img,.gz,.itb" on:change={onFile} style="display:none" /></label>

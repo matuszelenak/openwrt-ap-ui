@@ -134,7 +134,7 @@
         </div>
         <div class="form-row" style="border:0">
           <div class="lbl">DNS servers<Help text="Space-separated. Usually the router's address." /></div>
-          <div class="ctl"><input type="text" bind:value={cfg.dns} placeholder="none" spellcheck="false" style="min-width:240px" /></div>
+          <div class="ctl"><input type="text" bind:value={cfg.dns} placeholder="none" spellcheck="false" /></div>
         </div>
       {:else}
         <div class="caution" style="margin-top:12px">With DHCP the AP's address is whatever your router hands out. This page cannot follow it, so there is no automatic rollback.</div>
@@ -152,3 +152,8 @@
     with your session, where you press Keep. If the new address is unreachable or you do nothing, the AP restores the old settings by itself.
   </div></details>
 {/if}
+
+<style>
+  /* one control width for the whole form */
+  .ctl > input[type=text] { width: 280px; max-width: 100%; box-sizing: border-box; }
+</style>

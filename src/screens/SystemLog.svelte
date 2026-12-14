@@ -18,7 +18,7 @@
       error = '';
       if (follow) { await tick(); listEl?.scrollTo({ top: listEl.scrollHeight }); }
     } catch {
-      error = 'Could not read the system log from the router.';
+      error = 'Could not read the system log from the device.';
     } finally {
       loading = false;
     }
@@ -46,9 +46,9 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Advanced Settings</div>
+    <div class="breadcrumb">System</div>
     <h1>System Log</h1>
-    <p>Live kernel and system messages from the router (<code>logread</code> over ubus).</p>
+    <p>Live kernel and system messages from the device (<code>logread</code> over ubus).</p>
   </div>
 </div>
 

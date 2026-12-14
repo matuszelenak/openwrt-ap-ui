@@ -87,7 +87,7 @@
     if (pw1.length < 5) { toast('Choose a longer password'); return; }
     if (pw1 !== pw2) { toast('Passwords do not match'); return; }
     busy = true;
-    try { await setPassword(pw1); pw1 = pw2 = ''; toast('Router password changed'); }
+    try { await setPassword(pw1); pw1 = pw2 = ''; toast('Password changed'); }
     catch { toast('Could not change password (needs rpcd-mod-luci)'); }
     finally { busy = false; }
   }
@@ -99,7 +99,7 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Advanced Settings</div><h1>Administration</h1><p>Router name, time, password, and power.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">System</div><h1>Administration</h1><p>Name, time, password, and power.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading configuration…</div></div>
@@ -109,7 +109,7 @@
   <div class="panel" style="max-width:720px;margin-bottom:18px">
     <div class="panel-h"><h2>General</h2></div>
     <div class="panel-b">
-      <div class="form-row"><div class="lbl">Router name<Help text="The hostname shown on your network and in the title bar." /></div><div class="ctl"><input type="text" bind:value={cfg.hostname} /></div></div>
+      <div class="form-row"><div class="lbl">Device name<Help text="The hostname shown on your network and in the title bar." /></div><div class="ctl"><input type="text" bind:value={cfg.hostname} /></div></div>
       <div class="form-row"><div class="lbl">Time zone<Help text="Sets the clock used for logs and schedules (like parental controls)." /></div>
         <div class="ctl"><select value={cfg.zonename} on:change={onZone}>{#each TIMEZONES as t}<option value={t.zonename}>{t.zonename}</option>{/each}</select></div></div>
       <div class="form-actions"><button class="btn primary" on:click={applySystem} disabled={!dirty || busy}>Apply</button></div>
@@ -119,14 +119,14 @@
   <div class="panel" style="max-width:720px;margin-bottom:18px">
     <div class="panel-h"><h2>Default page</h2></div>
     <div class="panel-b">
-      <div class="form-row"><div class="lbl">Open UnTangled at http://router/<Help text="Makes UnTangled the page you land on when you type the router's address. LuCI, if installed, keeps working at /cgi-bin/luci — nothing is removed, and you can switch back any time." /></div>
+      <div class="form-row"><div class="lbl">Open UnTangled at this device's address<Help text="Makes UnTangled the page you land on when you type this device's address. LuCI, if installed, keeps working at /cgi-bin/luci — nothing is removed, and you can switch back any time." /></div>
         <div class="ctl"><label class="toggle"><input type="checkbox" checked={home} disabled={homeBusy} on:change={toggleHome} /><span class="track"></span><span class="knob"></span></label>
           {#if hasLuci}<a class="hint" href="/cgi-bin/luci" target="_blank" rel="noopener">Open LuCI</a>{/if}</div></div>
     </div>
   </div>
 
   <div class="panel" style="max-width:720px;margin-bottom:18px">
-    <div class="panel-h"><h2>Router password</h2></div>
+    <div class="panel-h"><h2>Password</h2></div>
     <div class="panel-b">
       <div class="form-row"><div class="lbl">New password</div><div class="ctl"><input type="password" bind:value={pw1} /></div></div>
       <div class="form-row"><div class="lbl">Confirm</div><div class="ctl"><input type="password" bind:value={pw2} /></div></div>
@@ -137,7 +137,7 @@
   <div class="panel" style="max-width:720px;margin-bottom:18px">
     <div class="panel-h"><h2>Scheduled reboot</h2><span class="sub">optional</span></div>
     <div class="panel-b">
-      <div class="form-row"><div class="lbl">Reboot automatically<Help text="Restart the router on a regular schedule — a simple way to keep it fresh. The network drops for about a minute when it runs." /></div>
+      <div class="form-row"><div class="lbl">Reboot automatically<Help text="Restart the device on a regular schedule — a simple way to keep it fresh. The network drops for about a minute when it runs." /></div>
         <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={sched.enabled} /><span class="track"></span><span class="knob"></span></label></div></div>
       {#if sched.enabled}
         <div class="form-row"><div class="lbl">When</div>
@@ -155,10 +155,10 @@
     <div class="panel-h"><h2>Power</h2></div>
     <div class="panel-b">
       {#if confirmReboot}
-        <p style="margin:0 0 14px">The router will restart and the network will drop for about a minute.</p>
+        <p style="margin:0 0 14px">The device will restart and the network will drop for about a minute.</p>
         <div style="display:flex;gap:10px"><button class="btn" on:click={() => (confirmReboot = false)}>Cancel</button><button class="btn primary" on:click={doReboot} disabled={busy}>Reboot now</button></div>
       {:else}
-        <button class="btn" on:click={() => (confirmReboot = true)}>Reboot router</button>
+        <button class="btn" on:click={() => (confirmReboot = true)}>Reboot</button>
       {/if}
     </div>
   </div>
